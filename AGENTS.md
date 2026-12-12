@@ -42,6 +42,10 @@ Each subsystem has one root object, which owns its L4 table:
 - Backends never substitute formats or modes. They deliver exactly what was requested or fail; fallback lives in L3 (`detail::closest_texture_format`, `detail::audio_format_fallbacks`, `choose_closest_mode`).
 - Never name anything `interface`; it is a macro in MinGW's COM headers.
 
+### Time
+
+Public time values are `double` seconds. Timestamps, including event metadata, come from the monotonic `get_time()` clock.
+
 ### Ownership
 
 Everything created from a root object holds raw pointers into it, so the root must outlive all of them. Moving a root keeps its heap-allocated L4 table and native handles in place, so its children stay valid.
@@ -117,6 +121,8 @@ Streams convert point and channel formats in L3 but never resample. Rate convers
 ### Threading
 
 A context and everything created from it are created, used, polled and destroyed on one thread. Overloads without a context argument use the lazily created, thread-local `get_os_context()`.
+
+Native events are pumped only when the application polls; waiting on an `event_queue` does not pump them.
 
 ## The `slop` folder
 
