@@ -47,6 +47,14 @@ struct vec2 {
         return {x / len, y / len};
     }
 
+    /// Multiplies each component's offset from anchor by the matching component of factor.
+    [[nodiscard]] constexpr vec2 scaled(const vec2& factor, const vec2& anchor = {}) const {
+        return vec2(
+            anchor.x + (x - anchor.x) * factor.x,
+            anchor.y + (y - anchor.y) * factor.y
+        );
+    }
+
     constexpr vec2& operator+=(const vec2& v) { x += v.x; y += v.y; return *this; }
     constexpr vec2& operator-=(const vec2& v) { x -= v.x; y -= v.y; return *this; }
     constexpr vec2& operator*=(T s) { x *= s; y *= s; return *this; }
@@ -117,6 +125,15 @@ struct vec3 {
         return {x / len, y / len, z / len};
     }
 
+    /// Multiplies each component's offset from anchor by the matching component of factor.
+    [[nodiscard]] constexpr vec3 scaled(const vec3& factor, const vec3& anchor = {}) const {
+        return vec3(
+            anchor.x + (x - anchor.x) * factor.x,
+            anchor.y + (y - anchor.y) * factor.y,
+            anchor.z + (z - anchor.z) * factor.z
+        );
+    }
+
     constexpr vec3& operator+=(const vec3& v) { x += v.x; y += v.y; z += v.z; return *this; }
     constexpr vec3& operator-=(const vec3& v) { x -= v.x; y -= v.y; z -= v.z; return *this; }
     constexpr vec3& operator*=(T s) { x *= s; y *= s; z *= s; return *this; }
@@ -174,6 +191,16 @@ struct vec4 {
         LenT len = length<T, LenT>();
         if (len == 0) return {0, 0, 0, 0};
         return {x / len, y / len, z / len, w / len};
+    }
+
+    /// Multiplies each component's offset from anchor by the matching component of factor.
+    [[nodiscard]] constexpr vec4 scaled(const vec4& factor, const vec4& anchor = {}) const {
+        return vec4(
+            anchor.x + (x - anchor.x) * factor.x,
+            anchor.y + (y - anchor.y) * factor.y,
+            anchor.z + (z - anchor.z) * factor.z,
+            anchor.w + (w - anchor.w) * factor.w
+        );
     }
 
     constexpr vec4& operator+=(const vec4& v) { x += v.x; y += v.y; z += v.z; w += v.w; return *this; }

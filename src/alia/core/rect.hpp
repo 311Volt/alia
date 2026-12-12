@@ -1,5 +1,5 @@
-#ifndef RECT_FABC5EAE_D6A2_45E9_9565_1C2ECED7CA91
-#define RECT_FABC5EAE_D6A2_45E9_9565_1C2ECED7CA91
+#ifndef RECT_AEA5A5DC_644C_425E_9D6F_C1FC95C899F4
+#define RECT_AEA5A5DC_644C_425E_9D6F_C1FC95C899F4
 
 #include "vec.hpp"
 #include "arithmetic.hpp"
@@ -312,8 +312,8 @@ namespace alia {
          * @param anchor The point that remains stationary during scaling.
          */
         constexpr void scale_inplace(vec2<T> factor, vec2<T> anchor) {
-            p1 = anchor + (p1 - anchor) * factor;
-            p2 = anchor + (p2 - anchor) * factor;
+            p1 = p1.scaled(factor, anchor);
+            p2 = p2.scaled(factor, anchor);
         }
 
         /**
@@ -356,4 +356,4 @@ namespace alia {
 
 } // namespace alia
 
-#endif /* RECT_FABC5EAE_D6A2_45E9_9565_1C2ECED7CA91 */
+#endif /* RECT_AEA5A5DC_644C_425E_9D6F_C1FC95C899F4 */
