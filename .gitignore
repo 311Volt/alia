@@ -4,3 +4,4 @@
 /.cache
 /.idea
 /vcpkg_installed
+/tmp

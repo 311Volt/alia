@@ -74,10 +74,6 @@ namespace alia {
         void mouse_window_moved(window *from, window *to);
         void mouse_window_destroyed(window *owner);
 
-        // Test support for the backend-independent state machine.
-        void reset_mouse_state_for_testing();
-        bool set_mouse_axis_for_testing(unsigned axis, int value);
-
     } // namespace detail
 } // namespace alia
 

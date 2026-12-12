@@ -389,14 +389,5 @@ namespace alia {
             tracked_mouse().clear_window(owner);
         }
 
-        void reset_mouse_state_for_testing() {
-            const std::lock_guard lock(mouse_mutex());
-            tracked_mouse() = detail_mouse_state_access{};
-        }
-
-        bool set_mouse_axis_for_testing(unsigned axis, int value) {
-            return set_tracked_mouse_axis(axis, value);
-        }
-
     } // namespace detail
 } // namespace alia

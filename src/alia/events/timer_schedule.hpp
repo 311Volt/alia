@@ -1,7 +1,7 @@
 #ifndef ALIA_EVENTS_TIMER_SCHEDULE_HPP
 #define ALIA_EVENTS_TIMER_SCHEDULE_HPP
 
-// Internal deadline arithmetic, shared by the scheduler and deterministic tests.
+// Internal deadline arithmetic, used by the scheduler.
 #include <chrono>
 #include <cmath>
 #include <cstdint>

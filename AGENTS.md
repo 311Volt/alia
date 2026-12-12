@@ -1,8 +1,8 @@
 # Architecture
 
-## Scope of this file
+## Scope of this section
 
-This file holds high-level design only: layering, ownership, threading and conventions that apply across a whole subsystem or the library. When editing it:
+This section holds high-level design only: layering, ownership, threading and conventions that apply across a whole subsystem or the library. When editing it:
 
 - Document the behaviour of one type, function, backend or algorithm in a comment next to its declaration or definition, not here. This includes limits, constants, formulas and platform quirks.
 - Prefer extending or generalizing an existing rule over adding a new one. If a rule now holds for every subsystem, move it to "All subsystems".
@@ -127,3 +127,11 @@ Native events are pumped only when the application polls; waiting on an `event_q
 ## The `slop` folder
 
 The folder contains AI-generated design documents. They may, or may not be in any way relevant to the current state of the repo. They may, or may not be in any way aligned with the user's intent. Only intentionally read documents from that folder if explicitly asked to / pointed at by the user.
+
+# Workflow
+
+## Verifying changes
+
+The project has no real automated tests for now (`test/` only holds a stub that keeps the build wiring), so do not add tests there unless asked. To verify a change automatically, write a temporary program under `./tmp/{yyyy}{mm}{dd}/`, then build and run it.
+
+For `gfx/` work, the program can save a frame to a PNG in the same folder, which you then `Read` to check that it looks right: `frame::copy_to_texture`, lock the texture read-only, convert to `rgb888` (the PNG writer does not take BGRA) and call `save_image`.
