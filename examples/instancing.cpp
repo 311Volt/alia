@@ -18,55 +18,71 @@
 
 namespace {
 
-struct cube_instance {
-    alia::vec4f offset_scale;
-    alia::color tint;
+    struct cube_instance {
+        alia::vec4f offset_scale;
+        alia::color tint;
 
-    static constexpr auto instance_elements() {
-        return std::array<alia::instance_element, 2>{{
-            {0, alia::vertex_storage::float_4, offsetof(cube_instance, offset_scale)},
-            {1, alia::vertex_storage::float_4, offsetof(cube_instance, tint)},
+        static constexpr auto instance_elements() {
+            return std::array<alia::instance_element, 2>{{
+                {0, alia::vertex_storage::float_4, offsetof(cube_instance, offset_scale)},
+                {1, alia::vertex_storage::float_4, offsetof(cube_instance, tint)},
+            }};
+        }
+    };
+
+    struct cube_mesh {
+        std::array<alia::normal_vertex3d, 24> vertices;
+        std::array<std::uint16_t, 36> indices;
+    };
+
+    cube_mesh make_cube() {
+        // Four separate vertices per face keep the cube's normals flat.
+        const std::array<alia::vec3f, 8> corners{{
+            {-0.5f, -0.5f, -0.5f},
+            {0.5f, -0.5f, -0.5f},
+            {0.5f, 0.5f, -0.5f},
+            {-0.5f, 0.5f, -0.5f},
+            {-0.5f, -0.5f, 0.5f},
+            {0.5f, -0.5f, 0.5f},
+            {0.5f, 0.5f, 0.5f},
+            {-0.5f, 0.5f, 0.5f},
         }};
-    }
-};
-
-struct cube_mesh {
-    std::array<alia::normal_vertex3d, 24> vertices;
-    std::array<std::uint16_t, 36> indices;
-};
-
-cube_mesh make_cube() {
-    // Four separate vertices per face keep the cube's normals flat.
-    const std::array<alia::vec3f, 8> corners{{
-        {-0.5f, -0.5f, -0.5f}, {0.5f, -0.5f, -0.5f},
-        {0.5f, 0.5f, -0.5f}, {-0.5f, 0.5f, -0.5f},
-        {-0.5f, -0.5f, 0.5f}, {0.5f, -0.5f, 0.5f},
-        {0.5f, 0.5f, 0.5f}, {-0.5f, 0.5f, 0.5f},
-    }};
-    const std::array<std::array<int, 4>, 6> faces{{
-        {{0, 1, 2, 3}}, {{5, 4, 7, 6}}, {{4, 0, 3, 7}},
-        {{1, 5, 6, 2}}, {{3, 2, 6, 7}}, {{4, 5, 1, 0}},
-    }};
-    const std::array<alia::vec3f, 6> normals{{
-        {0.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 1.0f}, {-1.0f, 0.0f, 0.0f},
-        {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, -1.0f, 0.0f},
-    }};
-    cube_mesh mesh{};
-    for (int face = 0; face != 6; ++face) {
-        for (int corner = 0; corner != 4; ++corner)
-            mesh.vertices[face * 4 + corner] = {corners[faces[face][corner]], normals[face]};
-        const auto base = static_cast<std::uint16_t>(face * 4);
-        const std::array<std::uint16_t, 6> indices{{
-            base, static_cast<std::uint16_t>(base + 1), static_cast<std::uint16_t>(base + 2),
-            base, static_cast<std::uint16_t>(base + 2), static_cast<std::uint16_t>(base + 3),
+        const std::array<std::array<int, 4>, 6> faces{{
+            {{0, 1, 2, 3}},
+            {{5, 4, 7, 6}},
+            {{4, 0, 3, 7}},
+            {{1, 5, 6, 2}},
+            {{3, 2, 6, 7}},
+            {{4, 5, 1, 0}},
         }};
-        for (int i = 0; i != 6; ++i)
-            mesh.indices[face * 6 + i] = indices[i];
+        const std::array<alia::vec3f, 6> normals{{
+            {0.0f, 0.0f, -1.0f},
+            {0.0f, 0.0f, 1.0f},
+            {-1.0f, 0.0f, 0.0f},
+            {1.0f, 0.0f, 0.0f},
+            {0.0f, 1.0f, 0.0f},
+            {0.0f, -1.0f, 0.0f},
+        }};
+        cube_mesh mesh{};
+        for (int face = 0; face != 6; ++face) {
+            for (int corner = 0; corner != 4; ++corner)
+                mesh.vertices[face * 4 + corner] = {corners[faces[face][corner]], normals[face]};
+            const auto base = static_cast<std::uint16_t>(face * 4);
+            const std::array<std::uint16_t, 6> indices{{
+                base,
+                static_cast<std::uint16_t>(base + 1),
+                static_cast<std::uint16_t>(base + 2),
+                base,
+                static_cast<std::uint16_t>(base + 2),
+                static_cast<std::uint16_t>(base + 3),
+            }};
+            for (int i = 0; i != 6; ++i)
+                mesh.indices[face * 6 + i] = indices[i];
+        }
+        return mesh;
     }
-    return mesh;
-}
 
-constexpr std::string_view d3d9_vertex_shader = R"(
+    constexpr std::string_view d3d9_vertex_shader = R"(
 struct vs_in {
     float3 position : POSITION0;
     float3 normal : NORMAL0;
@@ -91,7 +107,7 @@ vs_out main(vs_in input) {
 }
 )";
 
-constexpr std::string_view d3d9_pixel_shader = R"(
+    constexpr std::string_view d3d9_pixel_shader = R"(
 struct ps_in {
     float3 normal : TEXCOORD0;
     float4 tint : COLOR0;
@@ -102,7 +118,7 @@ float4 main(ps_in input) : COLOR0 {
 }
 )";
 
-constexpr std::string_view ogl_vertex_shader = R"(
+    constexpr std::string_view ogl_vertex_shader = R"(
 #version 120
 attribute vec3 a_position;
 attribute vec3 a_normal;
@@ -120,7 +136,7 @@ void main() {
 }
 )";
 
-constexpr std::string_view ogl_pixel_shader = R"(
+    constexpr std::string_view ogl_pixel_shader = R"(
 #version 120
 varying vec3 v_normal;
 varying vec4 v_tint;
@@ -130,16 +146,16 @@ void main() {
 }
 )";
 
-alia::gfx_backend requested_backend(int argc, char **argv) {
-    if (argc < 2)
-        return alia::gfx_backend::auto_;
-    const std::string_view value(argv[1]);
-    if (value == "d3d9")
-        return alia::gfx_backend::d3d9;
-    if (value == "opengl")
-        return alia::gfx_backend::opengl;
-    throw std::invalid_argument("backend must be d3d9 or opengl");
-}
+    alia::gfx_backend requested_backend(int argc, char **argv) {
+        if (argc < 2)
+            return alia::gfx_backend::auto_;
+        const std::string_view value(argv[1]);
+        if (value == "d3d9")
+            return alia::gfx_backend::d3d9;
+        if (value == "opengl")
+            return alia::gfx_backend::opengl;
+        throw std::invalid_argument("backend must be d3d9 or opengl");
+    }
 
 } // namespace
 
@@ -153,7 +169,9 @@ int main(int argc, char **argv) {
     auto swapchain = device.create_swapchain({.target = win, .framebuffer = {.depth_bits = {24, alia::require}}});
 
     const auto cube = make_cube();
-    alia::vertex_buffer<alia::normal_vertex3d> cube_vertices(device, std::span<const alia::normal_vertex3d>(cube.vertices));
+    alia::vertex_buffer<alia::normal_vertex3d> cube_vertices(
+        device, std::span<const alia::normal_vertex3d>(cube.vertices)
+    );
     alia::index_buffer<std::uint16_t> cube_indices(device, std::span<const std::uint16_t>(cube.indices));
     const std::array<alia::normal_vertex3d, 4> strip{{
         {{-0.65f, 0.0f, -0.65f}, {0.0f, 1.0f, 0.0f}},
@@ -180,10 +198,16 @@ int main(int argc, char **argv) {
         }
     }
     alia::instance_buffer<cube_instance> instances(device, std::span<const cube_instance>(data));
-    alia::shader_program shader(device, "instancing", {
-        {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_vertex_shader, {}, "main", "vs_3_0"}, .pixel = {d3d9_pixel_shader}},
-        {.backend = alia::gfx_backend::opengl, .vertex = {ogl_vertex_shader}, .pixel = {ogl_pixel_shader}},
-    });
+    alia::shader_program shader(
+        device,
+        "instancing",
+        {
+            {.backend = alia::gfx_backend::d3d9,
+             .vertex = {d3d9_vertex_shader, {}, "main", "vs_3_0"},
+             .pixel = {d3d9_pixel_shader}},
+            {.backend = alia::gfx_backend::opengl, .vertex = {ogl_vertex_shader}, .pixel = {ogl_pixel_shader}},
+        }
+    );
     auto view_projection = shader.allocate_constant<alia::transform>("u_view_projection", alia::shader_type::vertex);
     auto rotation = shader.allocate_constant<alia::transform>("u_rotation", alia::shader_type::vertex);
 
@@ -221,7 +245,9 @@ int main(int argc, char **argv) {
         rotation.set_value(alia::transform::rotate_y(t * 0.7f));
         frame.draw_indexed_instanced(cube_vertices, cube_indices, instances, 0, -1, 0, 1, cube_count);
         rotation.set_value(alia::transform::identity());
-        frame.draw_instanced(strip_vertices, instances, 0, -1, 1 + cube_count, cube_count, alia::primitive_topology::triangle_strip);
+        frame.draw_instanced(
+            strip_vertices, instances, 0, -1, 1 + cube_count, cube_count, alia::primitive_topology::triangle_strip
+        );
         frame.present();
     }
     return 0;

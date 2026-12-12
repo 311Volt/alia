@@ -23,8 +23,11 @@ int main() {
     alia::audio_clip sfx_clip = alia::load_audio_clip("./resources/audio/uuhhh.ogg");
     alia::audio_mixer mixer(audio);
     mixer.start();
-    alia::audio_player music(mixer, alia::open_audio_reader("./resources/audio/spring_in_my_step.ogg"),
-                             {.gain = 0.6f, .mode = alia::play_mode::loop});
+    alia::audio_player music(
+        mixer,
+        alia::open_audio_reader("./resources/audio/spring_in_my_step.ogg"),
+        {.gain = 0.6f, .mode = alia::play_mode::loop}
+    );
     music.play();
     float pan = 0;
 
@@ -61,15 +64,14 @@ int main() {
 
         auto frame = swapchain.begin_frame();
         frame.clear(alia::blue);
-        alia::draw_text({
-            .target = frame,
-            .glyphs = glyphs,
-            .text = std::format("F: play sound | Left/Right: pan {:+.1f}", pan),
-            .texture_slot = 0,
-            .position = {100.0f, 100.0f}
-        });
+        alia::draw_text(
+            {.target = frame,
+             .glyphs = glyphs,
+             .text = std::format("F: play sound | Left/Right: pan {:+.1f}", pan),
+             .texture_slot = 0,
+             .position = {100.0f, 100.0f}}
+        );
         frame.present();
     }
     return 0;
 }
-

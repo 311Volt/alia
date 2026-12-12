@@ -19,25 +19,23 @@
 
 namespace {
 
-alia::gfx_backend requested_backend(int argc, char **argv) {
-    if (argc < 2)
-        return alia::gfx_backend::auto_;
-    const std::string_view value(argv[1]);
-    if (value == "d3d9")
-        return alia::gfx_backend::d3d9;
-    if (value == "opengl")
-        return alia::gfx_backend::opengl;
-    throw std::invalid_argument("backend must be d3d9 or opengl");
-}
+    alia::gfx_backend requested_backend(int argc, char **argv) {
+        if (argc < 2)
+            return alia::gfx_backend::auto_;
+        const std::string_view value(argv[1]);
+        if (value == "d3d9")
+            return alia::gfx_backend::d3d9;
+        if (value == "opengl")
+            return alia::gfx_backend::opengl;
+        throw std::invalid_argument("backend must be d3d9 or opengl");
+    }
 
 } // namespace
 
 int main(int argc, char **argv) {
     std::set_terminate(alia::terminate);
 
-    alia::window win(
-        {800, 600},
-        {.title = "ALIA 3D camera", .resizable = true});
+    alia::window win({800, 600}, {.title = "ALIA 3D camera", .resizable = true});
     alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
     auto swapchain = device.create_swapchain({.target = win});
 
@@ -84,36 +82,34 @@ int main(int argc, char **argv) {
         if (keyboard[alia::key::down])
             position -= forward * (dt * 5.0f);
 
-        const float rotation_radians =
-            rotation_degrees * std::numbers::pi_v<float> / 180.0f;
+        const float rotation_radians = rotation_degrees * std::numbers::pi_v<float> / 180.0f;
         forward = {std::sin(rotation_radians), 0.0f, std::cos(rotation_radians)};
 
         auto frame = swapchain.begin_frame();
         frame.clear(alia::color::from_rgba8(100, 190, 240));
         {
             auto scene = frame.save_state();
-            const float aspect = frame.target_size().y > 0
-                ? static_cast<float>(frame.target_size().x) / frame.target_size().y
-                : 1.0f;
+            const float aspect =
+                frame.target_size().y > 0 ? static_cast<float>(frame.target_size().x) / frame.target_size().y : 1.0f;
             frame.set_projection(device.perspective_vfov(78.0f, aspect, 0.01f, 100.0f));
-            frame.set_view(alia::transform::look_at(
-                position, position + forward, {0.0f, 1.0f, 0.0f}));
+            frame.set_view(alia::transform::look_at(position, position + forward, {0.0f, 1.0f, 0.0f}));
             frame.set_texture(0, background, alia::linear_clamp);
             frame.draw<alia::uv_vertex3d>(triangle);
         }
 
-        alia::draw_text({
-            .target = frame,
-            .glyphs = glyphs,
-            .text = std::format(
-                "player pos = ({:.2f}, {:.2f}, {:.2f}), facing {:.2f} deg",
-                position.x,
-                position.y,
-                position.z,
-                rotation_degrees),
-            .texture_slot = 0,
-            .position = {10.0f, 10.0f}
-        });
+        alia::draw_text(
+            {.target = frame,
+             .glyphs = glyphs,
+             .text = std::format(
+                 "player pos = ({:.2f}, {:.2f}, {:.2f}), facing {:.2f} deg",
+                 position.x,
+                 position.y,
+                 position.z,
+                 rotation_degrees
+             ),
+             .texture_slot = 0,
+             .position = {10.0f, 10.0f}}
+        );
         frame.present();
     }
     return 0;

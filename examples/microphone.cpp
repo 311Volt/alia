@@ -86,12 +86,12 @@ int main() {
         auto frame = swapchain.begin_frame();
         frame.clear(alia::black);
         frame.set_projection(graphics.ortho_ui(win.size()));
-        const auto meter = alia::rect_f::pos_size({20, 100}, {600, 32});
-        const auto other = meter.translated({0, 40});
-        renderer.fill_rect(frame, meter, alia::color::from_rgb_u32(0x141414));
-        renderer.fill_rect(frame, other, alia::color::from_rgb_u32(0x141414));
-        renderer.fill_rect(frame, meter.scaled({(std::min)(left, 1.0f), 1}, meter.p1), alia::green);
-        renderer.fill_rect(frame, other.scaled({(std::min)(right, 1.0f), 1}, other.p1), alia::green);
+        const auto left_meter = alia::rect_f::pos_size({20, 100}, {600, 32});
+        const auto right_meter = left_meter.translated({0, 40});
+        renderer.fill_rect(frame, left_meter, alia::color::from_rgb_u32(0x141414));
+        renderer.fill_rect(frame, right_meter, alia::color::from_rgb_u32(0x141414));
+        renderer.fill_rect(frame, left_meter.scaled({(std::min)(left, 1.0f), 1}, left_meter.p1), alia::green);
+        renderer.fill_rect(frame, right_meter.scaled({(std::min)(right, 1.0f), 1}, right_meter.p1), alia::green);
         alia::draw_text(
             {.target = frame,
              .glyphs = glyphs,

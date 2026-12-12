@@ -17,46 +17,44 @@
 
 namespace {
 
-struct example_event {
-    float a;
-    float b;
-    std::string msg;
-};
+    struct example_event {
+        float a;
+        float b;
+        std::string msg;
+    };
 
-struct simple_event {
-    int a;
-    int b;
-};
+    struct simple_event {
+        int a;
+        int b;
+    };
 
-class my_event_source : public alia::event_source {
-public:
-    float state = 0.5f;
+    class my_event_source : public alia::event_source {
+    public:
+        float state = 0.5f;
 
-    void custom_emit() {
-        emit(example_event{state, 3.1f, "this is some text"});
-        state += 0.5f;
+        void custom_emit() {
+            emit(example_event{state, 3.1f, "this is some text"});
+            state += 0.5f;
+        }
+    };
+
+    alia::gfx_backend requested_backend(int argc, char **argv) {
+        if (argc < 2)
+            return alia::gfx_backend::auto_;
+        const std::string_view value(argv[1]);
+        if (value == "d3d9")
+            return alia::gfx_backend::d3d9;
+        if (value == "opengl")
+            return alia::gfx_backend::opengl;
+        throw std::invalid_argument("backend must be d3d9 or opengl");
     }
-};
-
-alia::gfx_backend requested_backend(int argc, char **argv) {
-    if (argc < 2)
-        return alia::gfx_backend::auto_;
-    const std::string_view value(argv[1]);
-    if (value == "d3d9")
-        return alia::gfx_backend::d3d9;
-    if (value == "opengl")
-        return alia::gfx_backend::opengl;
-    throw std::invalid_argument("backend must be d3d9 or opengl");
-}
 
 } // namespace
 
 int main(int argc, char **argv) {
     std::set_terminate(alia::terminate);
 
-    alia::window win(
-        {640, 480},
-        {.title = "ALIA user events", .resizable = true});
+    alia::window win({640, 480}, {.title = "ALIA user events", .resizable = true});
     alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
     auto swapchain = device.create_swapchain({.target = win});
 
@@ -95,13 +93,13 @@ int main(int argc, char **argv) {
                     event.meta.event_type_id,
                     value->a,
                     value->b,
-                    value->msg));
+                    value->msg
+                ));
                 messages.push_back(std::format(
-                    "Custom event source state: {:.1f}",
-                    dynamic_cast<my_event_source &>(*event.meta.source).state));
+                    "Custom event source state: {:.1f}", dynamic_cast<my_event_source &>(*event.meta.source).state
+                ));
             } else if (const auto *value = event.get_if<simple_event>()) {
-                messages.push_back(std::format(
-                    "simple event received: {}, {}", value->a, value->b));
+                messages.push_back(std::format("simple event received: {}, {}", value->a, value->b));
             }
         }
 
@@ -111,25 +109,20 @@ int main(int argc, char **argv) {
         auto frame = swapchain.begin_frame();
         frame.clear(alia::color::from_rgba8(0, 0, 60));
 
-        alia::draw_text({
-            .target = frame,
-            .glyphs = glyphs,
-            .text = "Press A or Z to emit events",
-            .texture_slot = 0,
-            .position = {static_cast<float>(frame.target_size().x) * 0.5f, 10.0f},
-            .anchor = alia::draw_anchor::top_center
-        });
+        alia::draw_text(
+            {.target = frame,
+             .glyphs = glyphs,
+             .text = "Press A or Z to emit events",
+             .texture_slot = 0,
+             .position = {static_cast<float>(frame.target_size().x) * 0.5f, 10.0f},
+             .anchor = alia::draw_anchor::top_center}
+        );
 
         float y = 50.0f;
         const float line_step = font.metrics().line_height + 3.0f;
         for (const std::string &line : messages) {
-            alia::draw_text({
-                .target = frame,
-                .glyphs = glyphs,
-                .text = line,
-                .texture_slot = 0,
-                .position = {50.0f, y}
-            });
+            alia::draw_text({.target = frame, .glyphs = glyphs, .text = line, .texture_slot = 0, .position = {50.0f, y}}
+            );
             y += line_step;
         }
 

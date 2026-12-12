@@ -23,25 +23,23 @@
 
 namespace {
 
-alia::gfx_backend requested_backend(int argc, char **argv) {
-    if (argc < 2)
-        return alia::gfx_backend::auto_;
-    const std::string_view value(argv[1]);
-    if (value == "d3d9")
-        return alia::gfx_backend::d3d9;
-    if (value == "opengl")
-        return alia::gfx_backend::opengl;
-    throw std::invalid_argument("backend must be d3d9 or opengl");
-}
+    alia::gfx_backend requested_backend(int argc, char **argv) {
+        if (argc < 2)
+            return alia::gfx_backend::auto_;
+        const std::string_view value(argv[1]);
+        if (value == "d3d9")
+            return alia::gfx_backend::d3d9;
+        if (value == "opengl")
+            return alia::gfx_backend::opengl;
+        throw std::invalid_argument("backend must be d3d9 or opengl");
+    }
 
 } // namespace
 
 int main(int argc, char **argv) {
     std::set_terminate(alia::terminate);
 
-    alia::window win(
-        {1024, 768},
-        {.title = "ALIA kitchen sink example", .resizable = true});
+    alia::window win({1024, 768}, {.title = "ALIA kitchen sink example", .resizable = true});
     alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
     auto swapchain = device.create_swapchain({.target = win});
 
@@ -85,11 +83,9 @@ int main(int argc, char **argv) {
         }
 
         const auto tick = clock.tick().tick;
-        const float max_width =
-            10.0f + (0.5f + 0.5f * std::sin(static_cast<float>(alia::get_time()))) * 300.0f;
+        const float max_width = 10.0f + (0.5f + 0.5f * std::sin(static_cast<float>(alia::get_time()))) * 300.0f;
         const std::string full_text = std::format("{}. tick={}", text, tick);
-        const std::string visible_text =
-            full_text.substr(0, font.cutoff_point(full_text, max_width));
+        const std::string visible_text = full_text.substr(0, font.cutoff_point(full_text, max_width));
 
         const int x = static_cast<int>(tick % static_cast<std::uint64_t>(background.width() - 10));
         const int y = static_cast<int>(tick % static_cast<std::uint64_t>(background.height() - 10));
@@ -103,26 +99,24 @@ int main(int argc, char **argv) {
         auto frame = swapchain.begin_frame();
         frame.clear(alia::black);
 
-        alia::draw_texture({
-            .target = frame,
-            .texture = background,
-            .texture_slot = 0,
-            .destination = alia::rect_f::pos_size(
-                {0.0f, 0.0f}, frame.target_size().as<float>())
-        });
+        alia::draw_texture(
+            {.target = frame,
+             .texture = background,
+             .texture_slot = 0,
+             .destination = alia::rect_f::pos_size({0.0f, 0.0f}, frame.target_size().as<float>())}
+        );
 
         {
             auto translated = frame.push_world(alia::transform::translate(text_position));
-            renderer.draw_line(
-                frame, {0.0f, 0.0f}, {max_width, 0.0f}, alia::red, 4.0f);
-            alia::draw_text({
-                .target = frame,
-                .glyphs = glyphs,
-                .text = visible_text,
-                .texture_slot = 0,
-                .position = {0.0f, 0.0f},
-                .tint = alia::white
-            });
+            renderer.draw_line(frame, {0.0f, 0.0f}, {max_width, 0.0f}, alia::red, 4.0f);
+            alia::draw_text(
+                {.target = frame,
+                 .glyphs = glyphs,
+                 .text = visible_text,
+                 .texture_slot = 0,
+                 .position = {0.0f, 0.0f},
+                 .tint = alia::white}
+            );
         }
 
         const alia::rect_i r1 = alia::rect_i::pos_size({95, 160}, {70, 70});
@@ -134,7 +128,8 @@ int main(int argc, char **argv) {
             renderer.fill_rect(
                 frame,
                 alia::rect_f::pos_size({16.0f * i, 0.0f}, {16.0f, 16.0f}),
-                alia::color::cga(static_cast<std::uint8_t>(i)));
+                alia::color::cga(static_cast<std::uint8_t>(i))
+            );
         }
 
         frame.present();

@@ -20,67 +20,74 @@
 #include <vector>
 
 namespace {
-constexpr float pi = std::numbers::pi_v<float>;
+    constexpr float pi = std::numbers::pi_v<float>;
 
-alia::gfx_backend requested_backend(int argc, char **argv) {
-    if (argc < 2) return alia::gfx_backend::auto_;
-    const std::string_view value(argv[1]);
-    if (value == "d3d9") return alia::gfx_backend::d3d9;
-    if (value == "opengl") return alia::gfx_backend::opengl;
-    throw std::invalid_argument("backend must be d3d9 or opengl");
-}
-
-struct mesh_data {
-    std::vector<alia::full_vertex3d> vertices;
-    std::vector<std::uint32_t> indices;
-};
-
-mesh_data make_sphere_mesh(int stacks, int slices) {
-    mesh_data mesh;
-    mesh.vertices.reserve(static_cast<std::size_t>(stacks + 1) * (slices + 1));
-    mesh.indices.reserve(static_cast<std::size_t>(stacks) * slices * 6);
-    for (int stack = 0; stack <= stacks; ++stack) {
-        const float v = static_cast<float>(stack) / stacks;
-        const float phi = -0.5f * pi + v * pi;
-        const float y = std::sin(phi);
-        const float ring = std::cos(phi);
-        for (int slice = 0; slice <= slices; ++slice) {
-            const float u = static_cast<float>(slice) / slices;
-            const float theta = u * 2.0f * pi;
-            const alia::vec3f position{std::cos(theta) * ring, y, std::sin(theta) * ring};
-            const alia::color vertex_color{
-                0.3f + 0.7f * (0.5f + 0.5f * position.x),
-                0.3f + 0.7f * (0.5f + 0.5f * position.y),
-                0.3f + 0.7f * (0.5f + 0.5f * position.z), 1.0f};
-            mesh.vertices.push_back({position, position.normalized(), vertex_color, {u, v}});
-        }
+    alia::gfx_backend requested_backend(int argc, char **argv) {
+        if (argc < 2)
+            return alia::gfx_backend::auto_;
+        const std::string_view value(argv[1]);
+        if (value == "d3d9")
+            return alia::gfx_backend::d3d9;
+        if (value == "opengl")
+            return alia::gfx_backend::opengl;
+        throw std::invalid_argument("backend must be d3d9 or opengl");
     }
-    const auto vertex_at = [slices](int stack, int slice) {
-        return static_cast<std::uint32_t>(stack * (slices + 1) + slice);
+
+    struct mesh_data {
+        std::vector<alia::full_vertex3d> vertices;
+        std::vector<std::uint32_t> indices;
     };
-    for (int stack = 0; stack < stacks; ++stack) {
-        for (int slice = 0; slice < slices; ++slice) {
-            const auto a = vertex_at(stack, slice);
-            const auto b = vertex_at(stack + 1, slice);
-            const auto c = vertex_at(stack, slice + 1);
-            const auto d = vertex_at(stack + 1, slice + 1);
-            mesh.indices.insert(mesh.indices.end(), {a, b, c, c, b, d});
+
+    mesh_data make_sphere_mesh(int stacks, int slices) {
+        mesh_data mesh;
+        mesh.vertices.reserve(static_cast<std::size_t>(stacks + 1) * (slices + 1));
+        mesh.indices.reserve(static_cast<std::size_t>(stacks) * slices * 6);
+        for (int stack = 0; stack <= stacks; ++stack) {
+            const float v = static_cast<float>(stack) / stacks;
+            const float phi = -0.5f * pi + v * pi;
+            const float y = std::sin(phi);
+            const float ring = std::cos(phi);
+            for (int slice = 0; slice <= slices; ++slice) {
+                const float u = static_cast<float>(slice) / slices;
+                const float theta = u * 2.0f * pi;
+                const alia::vec3f position{std::cos(theta) * ring, y, std::sin(theta) * ring};
+                const alia::color vertex_color{
+                    0.3f + 0.7f * (0.5f + 0.5f * position.x),
+                    0.3f + 0.7f * (0.5f + 0.5f * position.y),
+                    0.3f + 0.7f * (0.5f + 0.5f * position.z),
+                    1.0f
+                };
+                mesh.vertices.push_back({position, position.normalized(), vertex_color, {u, v}});
+            }
         }
+        const auto vertex_at = [slices](int stack, int slice) {
+            return static_cast<std::uint32_t>(stack * (slices + 1) + slice);
+        };
+        for (int stack = 0; stack < stacks; ++stack) {
+            for (int slice = 0; slice < slices; ++slice) {
+                const auto a = vertex_at(stack, slice);
+                const auto b = vertex_at(stack + 1, slice);
+                const auto c = vertex_at(stack, slice + 1);
+                const auto d = vertex_at(stack + 1, slice + 1);
+                mesh.indices.insert(mesh.indices.end(), {a, b, c, c, b, d});
+            }
+        }
+        return mesh;
     }
-    return mesh;
-}
 
-const char *on_off(bool value) { return value ? "on" : "off"; }
-
-const char *fog_name(alia::fog_mode mode) {
-    switch (mode) {
-    case alia::fog_mode::none: return "none";
-    case alia::fog_mode::linear: return "linear";
-    case alia::fog_mode::exp: return "exp";
-    case alia::fog_mode::exp2: return "exp2";
+    const char *on_off(bool value) {
+        return value ? "on" : "off";
     }
-    return "unknown";
-}
+
+    const char *fog_name(alia::fog_mode mode) {
+        switch (mode) {
+        case alia::fog_mode::none:   return "none";
+        case alia::fog_mode::linear: return "linear";
+        case alia::fog_mode::exp:    return "exp";
+        case alia::fog_mode::exp2:   return "exp2";
+        }
+        return "unknown";
+    }
 } // namespace
 
 int main(int argc, char **argv) {
@@ -107,7 +114,8 @@ int main(int argc, char **argv) {
     bool vertex_colors = true, orbit_camera = false;
     constexpr std::array shininess_values{0.0f, 8.0f, 32.0f, 96.0f, 128.0f};
     constexpr std::array fog_modes{
-        alia::fog_mode::none, alia::fog_mode::linear, alia::fog_mode::exp, alia::fog_mode::exp2};
+        alia::fog_mode::none, alia::fog_mode::linear, alia::fog_mode::exp, alia::fog_mode::exp2
+    };
     constexpr alia::color clear_color{0.025f, 0.03f, 0.045f, 1.0f};
     std::size_t shininess_index = 2;
     std::size_t fog_index = 0;
@@ -125,12 +133,12 @@ int main(int argc, char **argv) {
             } else if (const auto *key = event.get_if<alia::window_key_down_event>()) {
                 switch (key->key) {
                 case alia::key::escape: running = false; break;
-                case alia::key::num1: sun_enabled = !sun_enabled; break;
-                case alia::key::num2: point_enabled = !point_enabled; break;
-                case alia::key::num3: spot_enabled = !spot_enabled; break;
-                case alia::key::C: vertex_colors = !vertex_colors; break;
-                case alia::key::S: shininess_index = (shininess_index + 1) % shininess_values.size(); break;
-                case alia::key::V: orbit_camera = !orbit_camera; break;
+                case alia::key::num1:   sun_enabled = !sun_enabled; break;
+                case alia::key::num2:   point_enabled = !point_enabled; break;
+                case alia::key::num3:   spot_enabled = !spot_enabled; break;
+                case alia::key::C:      vertex_colors = !vertex_colors; break;
+                case alia::key::S:      shininess_index = (shininess_index + 1) % shininess_values.size(); break;
+                case alia::key::V:      orbit_camera = !orbit_camera; break;
                 case alia::key::F:
                     if (device.caps().fog)
                         fog_index = (fog_index + 1) % fog_modes.size();
@@ -148,14 +156,13 @@ int main(int argc, char **argv) {
         const alia::vec3f spot_position{0.0f, 3.2f, -3.5f};
         std::vector<alia::light> lights;
         if (sun_enabled)
-            lights.emplace_back(alia::directional_light{
-                .direction = {0.35f, -0.8f, 0.65f},
-                .diffuse = {0.65f, 0.6f, 0.5f, 1.0f}});
+            lights.emplace_back(
+                alia::directional_light{.direction = {0.35f, -0.8f, 0.65f}, .diffuse = {0.65f, 0.6f, 0.5f, 1.0f}}
+            );
         if (point_enabled)
             lights.emplace_back(alia::point_light{
-                .position = point_position,
-                .attenuation = {1.0f, 0.08f, 0.025f},
-                .diffuse = {0.18f, 0.45f, 1.0f, 1.0f}});
+                .position = point_position, .attenuation = {1.0f, 0.08f, 0.025f}, .diffuse = {0.18f, 0.45f, 1.0f, 1.0f}
+            });
         if (spot_enabled)
             lights.emplace_back(alia::spot_light{
                 .position = spot_position,
@@ -163,7 +170,8 @@ int main(int argc, char **argv) {
                 .inner_outer = {25.0f * pi / 180.0f, 60.0f * pi / 180.0f},
                 .cutoff_exponent = {30.0f * pi / 180.0f, 12.0f},
                 .attenuation = {1.0f, 0.04f, 0.015f},
-                .diffuse = {1.0f, 0.25f, 0.12f, 1.0f}});
+                .diffuse = {1.0f, 0.25f, 0.12f, 1.0f}
+            });
 
         auto frame = swapchain.begin_frame();
         frame.clear(clear_color, 1.0f);
@@ -176,25 +184,26 @@ int main(int argc, char **argv) {
             const float aspect = size.y > 0 ? static_cast<float>(size.x) / size.y : 1.0f;
             frame.set_projection(device.perspective_vfov(45.0f, aspect, 0.1f, 40.0f));
             frame.set_view(alia::transform::look_at(
-                {7.2f * std::sin(camera_angle), 1.0f, -7.2f * std::cos(camera_angle)},
-                {}, {0.0f, 1.0f, 0.0f}));
+                {7.2f * std::sin(camera_angle), 1.0f, -7.2f * std::cos(camera_angle)}, {}, {0.0f, 1.0f, 0.0f}
+            ));
             frame.set_blend(alia::no_blend);
             frame.set_depth(alia::depth_test_write);
-            frame.set_fog({
-                .mode = fog_modes[fog_index], .col = clear_color,
-                .start = 4.0f, .end = 11.0f, .density = 0.12f});
+            frame.set_fog(
+                {.mode = fog_modes[fog_index], .col = clear_color, .start = 4.0f, .end = 11.0f, .density = 0.12f}
+            );
 
             alia::material surface{
                 .diffuse = {0.65f, 0.7f, 0.82f, 1.0f},
                 .ambient = {0.65f, 0.7f, 0.82f, 1.0f},
                 .specular = {0.7f, 0.7f, 0.7f, 1.0f},
                 .shininess = shininess_values[shininess_index],
-                .use_vertex_color = vertex_colors};
+                .use_vertex_color = vertex_colors
+            };
             frame.set_material(surface);
             {
                 auto object = frame.push_world(
-                    alia::transform::rotate_y(time * 0.22f) *
-                    alia::transform::translate(alia::vec3f{1.25f, 0.0f, 0.0f}));
+                    alia::transform::rotate_y(time * 0.22f) * alia::transform::translate(alia::vec3f{1.25f, 0.0f, 0.0f})
+                );
                 frame.draw_indexed<alia::full_vertex3d>(vertices, indices);
             }
             // Uniform reference also exercises restoration after GL color material.
@@ -203,33 +212,45 @@ int main(int argc, char **argv) {
             {
                 auto object = frame.push_world(
                     alia::transform::rotate_y(time * 0.22f) *
-                    alia::transform::translate(alia::vec3f{-1.25f, 0.0f, 0.0f}));
+                    alia::transform::translate(alia::vec3f{-1.25f, 0.0f, 0.0f})
+                );
                 frame.draw_indexed<alia::full_vertex3d>(vertices, indices);
             }
         }
 
-        overlay.fill_rect(frame, alia::rect_f::pos_size({10.0f, 10.0f}, {860.0f, 142.0f}),
-            alia::color{0.015f, 0.02f, 0.03f, 0.88f});
+        overlay.fill_rect(
+            frame, alia::rect_f::pos_size({10.0f, 10.0f}, {860.0f, 142.0f}), alia::color{0.015f, 0.02f, 0.03f, 0.88f}
+        );
         const char *backend_name = device.backend()->id == alia::gfx_backend::d3d9 ? "D3D9" : "OpenGL";
-        const char *spot_model = device.caps().spot_model == alia::spot_light_model::inner_outer
-            ? "inner_outer" : "cutoff_exponent";
-        const char *fog_distance = !device.caps().fog ? "unsupported"
-            : device.caps().fog_distance == alia::fog_distance_model::radial ? "radial" : "view_depth";
-        alia::draw_text({
-            .target = frame,
-            .glyphs = glyphs,
-            .text = std::format(
-                "{} | spot model: {} | max lights: {}\n"
-                "1: sun {}   2: orbiting point {}   3: spot {}\n"
-                "C: vertex colors {}   S: shininess {:.0f}   V: orbit camera {}\n"
-                "F: fog {} | distance: {}\n"
-                "Left: selected material   Right: uniform reference | Overlay stays unlit and unfogged",
-                backend_name, spot_model, device.caps().max_lights,
-                on_off(sun_enabled), on_off(point_enabled), on_off(spot_enabled),
-                on_off(vertex_colors), shininess_values[shininess_index], on_off(orbit_camera),
-                device.caps().fog ? fog_name(fog_modes[fog_index]) : "unsupported", fog_distance),
-            .texture_slot = 0,
-            .position = {20.0f, 18.0f}});
+        const char *spot_model =
+            device.caps().spot_model == alia::spot_light_model::inner_outer ? "inner_outer" : "cutoff_exponent";
+        const char *fog_distance = !device.caps().fog                                               ? "unsupported"
+                                   : device.caps().fog_distance == alia::fog_distance_model::radial ? "radial"
+                                                                                                    : "view_depth";
+        alia::draw_text(
+            {.target = frame,
+             .glyphs = glyphs,
+             .text = std::format(
+                 "{} | spot model: {} | max lights: {}\n"
+                 "1: sun {}   2: orbiting point {}   3: spot {}\n"
+                 "C: vertex colors {}   S: shininess {:.0f}   V: orbit camera {}\n"
+                 "F: fog {} | distance: {}\n"
+                 "Left: selected material   Right: uniform reference | Overlay stays unlit and unfogged",
+                 backend_name,
+                 spot_model,
+                 device.caps().max_lights,
+                 on_off(sun_enabled),
+                 on_off(point_enabled),
+                 on_off(spot_enabled),
+                 on_off(vertex_colors),
+                 shininess_values[shininess_index],
+                 on_off(orbit_camera),
+                 device.caps().fog ? fog_name(fog_modes[fog_index]) : "unsupported",
+                 fog_distance
+             ),
+             .texture_slot = 0,
+             .position = {20.0f, 18.0f}}
+        );
         frame.present();
     }
     return 0;

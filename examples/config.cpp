@@ -42,6 +42,7 @@ int main() {
 #include <iostream>
 
 int main() {
-    std::cout << "config example: requires an alia configuration subsystem, which does not exist yet. See the #if 0 block in examples/config.cpp\n";
+    std::cout << "config example: requires an alia configuration subsystem, which does not exist yet. See the #if 0 "
+                 "block in examples/config.cpp\n";
     return 0;
 }

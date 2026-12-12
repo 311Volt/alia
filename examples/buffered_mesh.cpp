@@ -20,70 +20,68 @@
 
 namespace {
 
-constexpr float pi = 3.14159265358979323846f;
+    constexpr float pi = 3.14159265358979323846f;
 
-struct mesh_data {
-    std::vector<alia::normal_vertex3d> vertices;
-    std::vector<uint32_t> indices;
-};
-
-mesh_data make_sphere_mesh(int stacks, int slices) {
-    mesh_data mesh;
-    mesh.vertices.reserve(static_cast<std::size_t>(stacks + 1) * static_cast<std::size_t>(slices + 1));
-    mesh.indices.reserve(static_cast<std::size_t>(stacks) * static_cast<std::size_t>(slices) * 6);
-
-    for (int stack = 0; stack <= stacks; ++stack) {
-        const float v = static_cast<float>(stack) / static_cast<float>(stacks);
-        const float phi = -0.5f * pi + v * pi;
-        const float y = std::sin(phi);
-        const float ring = std::cos(phi);
-
-        for (int slice = 0; slice <= slices; ++slice) {
-            const float u = static_cast<float>(slice) / static_cast<float>(slices);
-            const float theta = u * 2.0f * pi;
-            const alia::vec3f p{std::cos(theta) * ring, y, std::sin(theta) * ring};
-            mesh.vertices.push_back({p, p.normalized()});
-        }
-    }
-
-    const auto vertex_at = [slices](int stack, int slice) -> uint32_t {
-        return static_cast<uint32_t>(stack * (slices + 1) + slice);
+    struct mesh_data {
+        std::vector<alia::normal_vertex3d> vertices;
+        std::vector<uint32_t> indices;
     };
 
-    for (int stack = 0; stack < stacks; ++stack) {
-        for (int slice = 0; slice < slices; ++slice) {
-            const uint32_t a = vertex_at(stack, slice);
-            const uint32_t b = vertex_at(stack + 1, slice);
-            const uint32_t c = vertex_at(stack, slice + 1);
-            const uint32_t d = vertex_at(stack + 1, slice + 1);
+    mesh_data make_sphere_mesh(int stacks, int slices) {
+        mesh_data mesh;
+        mesh.vertices.reserve(static_cast<std::size_t>(stacks + 1) * static_cast<std::size_t>(slices + 1));
+        mesh.indices.reserve(static_cast<std::size_t>(stacks) * static_cast<std::size_t>(slices) * 6);
 
-            mesh.indices.push_back(a);
-            mesh.indices.push_back(b);
-            mesh.indices.push_back(c);
+        for (int stack = 0; stack <= stacks; ++stack) {
+            const float v = static_cast<float>(stack) / static_cast<float>(stacks);
+            const float phi = -0.5f * pi + v * pi;
+            const float y = std::sin(phi);
+            const float ring = std::cos(phi);
 
-            mesh.indices.push_back(c);
-            mesh.indices.push_back(b);
-            mesh.indices.push_back(d);
+            for (int slice = 0; slice <= slices; ++slice) {
+                const float u = static_cast<float>(slice) / static_cast<float>(slices);
+                const float theta = u * 2.0f * pi;
+                const alia::vec3f p{std::cos(theta) * ring, y, std::sin(theta) * ring};
+                mesh.vertices.push_back({p, p.normalized()});
+            }
         }
+
+        const auto vertex_at = [slices](int stack, int slice) -> uint32_t {
+            return static_cast<uint32_t>(stack * (slices + 1) + slice);
+        };
+
+        for (int stack = 0; stack < stacks; ++stack) {
+            for (int slice = 0; slice < slices; ++slice) {
+                const uint32_t a = vertex_at(stack, slice);
+                const uint32_t b = vertex_at(stack + 1, slice);
+                const uint32_t c = vertex_at(stack, slice + 1);
+                const uint32_t d = vertex_at(stack + 1, slice + 1);
+
+                mesh.indices.push_back(a);
+                mesh.indices.push_back(b);
+                mesh.indices.push_back(c);
+
+                mesh.indices.push_back(c);
+                mesh.indices.push_back(b);
+                mesh.indices.push_back(d);
+            }
+        }
+
+        return mesh;
     }
 
-    return mesh;
-}
+    alia::transform make_projection(alia::vec2i size) {
+        const float aspect = size.y > 0 ? static_cast<float>(size.x) / static_cast<float>(size.y) : 1.0f;
+        return alia::transform::ortho(-1.55f * aspect, 1.55f * aspect, -1.55f, 1.55f);
+    }
 
-alia::transform make_projection(alia::vec2i size) {
-    const float aspect = size.y > 0 ? static_cast<float>(size.x) / static_cast<float>(size.y) : 1.0f;
-    return alia::transform::ortho(-1.55f * aspect, 1.55f * aspect, -1.55f, 1.55f);
-}
+    std::string make_title(bool buffered, int fps, std::size_t vertex_count, std::size_t index_count) {
+        return "ALIA buffered mesh - " + std::string(buffered ? "buffered" : "immediate") +
+               " | FPS: " + std::to_string(fps) + " | vertices: " + std::to_string(vertex_count) +
+               " | indices: " + std::to_string(index_count);
+    }
 
-std::string make_title(bool buffered, int fps, std::size_t vertex_count, std::size_t index_count) {
-    return "ALIA buffered mesh - " +
-        std::string(buffered ? "buffered" : "immediate") +
-        " | FPS: " + std::to_string(fps) +
-        " | vertices: " + std::to_string(vertex_count) +
-        " | indices: " + std::to_string(index_count);
-}
-
-constexpr std::string_view d3d9_vertex_shader = R"(
+    constexpr std::string_view d3d9_vertex_shader = R"(
 struct vs_in {
     float3 position : POSITION0;
     float3 normal : NORMAL0;
@@ -106,7 +104,7 @@ vs_out main(vs_in input) {
 }
 )";
 
-constexpr std::string_view d3d9_pixel_shader = R"(
+    constexpr std::string_view d3d9_pixel_shader = R"(
 struct ps_in {
     float3 normal : TEXCOORD0;
 };
@@ -119,7 +117,7 @@ float4 main(ps_in input) : COLOR0 {
 }
 )";
 
-constexpr std::string_view ogl_vertex_shader = R"(
+    constexpr std::string_view ogl_vertex_shader = R"(
 #version 120
 
 attribute vec3 a_position;
@@ -137,7 +135,7 @@ void main() {
 }
 )";
 
-constexpr std::string_view ogl_pixel_shader = R"(
+    constexpr std::string_view ogl_pixel_shader = R"(
 #version 120
 
 varying vec3 v_normal;
@@ -153,14 +151,17 @@ void main() {
 } // namespace
 
 namespace {
-alia::gfx_backend requested_backend(int argc, char **argv) {
-    if (argc < 2) return alia::gfx_backend::auto_;
-    const std::string_view value(argv[1]);
-    if (value == "d3d9") return alia::gfx_backend::d3d9;
-    if (value == "opengl") return alia::gfx_backend::opengl;
-    throw std::invalid_argument("backend must be d3d9 or opengl");
-}
-}
+    alia::gfx_backend requested_backend(int argc, char **argv) {
+        if (argc < 2)
+            return alia::gfx_backend::auto_;
+        const std::string_view value(argv[1]);
+        if (value == "d3d9")
+            return alia::gfx_backend::d3d9;
+        if (value == "opengl")
+            return alia::gfx_backend::opengl;
+        throw std::invalid_argument("backend must be d3d9 or opengl");
+    }
+} // namespace
 
 int main(int argc, char **argv) {
     std::set_terminate(alia::terminate);
@@ -183,14 +184,16 @@ int main(int argc, char **argv) {
     alia::vertex_buffer<alia::normal_vertex3d> gpu_vertices(device, vertex_span, alia::buffer_usage::static_mesh);
     alia::index_buffer gpu_indices(device, index_span, alia::buffer_usage::static_mesh);
 
-    alia::shader_program shader(device, "buffered_mesh", {
-        {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_vertex_shader}, .pixel = {d3d9_pixel_shader}},
-        {.backend = alia::gfx_backend::opengl, .vertex = {ogl_vertex_shader}, .pixel = {ogl_pixel_shader}},
-    });
-    auto projection_constant =
-        shader.allocate_constant<alia::transform>("u_projection", alia::shader_type::vertex);
-    auto transform_constant =
-        shader.allocate_constant<alia::transform>("u_transform", alia::shader_type::vertex);
+    alia::shader_program shader(
+        device,
+        "buffered_mesh",
+        {
+            {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_vertex_shader}, .pixel = {d3d9_pixel_shader}},
+            {.backend = alia::gfx_backend::opengl, .vertex = {ogl_vertex_shader}, .pixel = {ogl_pixel_shader}},
+        }
+    );
+    auto projection_constant = shader.allocate_constant<alia::transform>("u_projection", alia::shader_type::vertex);
+    auto transform_constant = shader.allocate_constant<alia::transform>("u_transform", alia::shader_type::vertex);
 
     alia::event_queue events;
     events.register_source(&win.get_event_source());
@@ -231,9 +234,7 @@ int main(int argc, char **argv) {
 
         const alia::transform projection = make_projection(win.size());
         const alia::transform model =
-            alia::transform::scale(alia::vec3f{0.95f, 0.95f, 0.95f})
-                .then_rotate_x(-0.35f)
-                .then_rotate_y(t * 0.75f);
+            alia::transform::scale(alia::vec3f{0.95f, 0.95f, 0.95f}).then_rotate_x(-0.35f).then_rotate_y(t * 0.75f);
 
         projection_constant.set_value(projection);
         transform_constant.set_value(model);

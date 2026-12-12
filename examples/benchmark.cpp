@@ -18,16 +18,16 @@
 
 namespace {
 
-alia::gfx_backend requested_backend(int argc, char **argv) {
-    if (argc < 2)
-        return alia::gfx_backend::auto_;
-    const std::string_view value(argv[1]);
-    if (value == "d3d9")
-        return alia::gfx_backend::d3d9;
-    if (value == "opengl")
-        return alia::gfx_backend::opengl;
-    throw std::invalid_argument("backend must be d3d9 or opengl");
-}
+    alia::gfx_backend requested_backend(int argc, char **argv) {
+        if (argc < 2)
+            return alia::gfx_backend::auto_;
+        const std::string_view value(argv[1]);
+        if (value == "d3d9")
+            return alia::gfx_backend::d3d9;
+        if (value == "opengl")
+            return alia::gfx_backend::opengl;
+        throw std::invalid_argument("backend must be d3d9 or opengl");
+    }
 
 } // namespace
 
@@ -35,9 +35,7 @@ int main(int argc, char **argv) {
     constexpr std::uint64_t benchmark_ticks = 700;
     std::set_terminate(alia::terminate);
 
-    alia::window win(
-        {800, 600},
-        {.title = "ALIA primitive benchmark", .resizable = true});
+    alia::window win({800, 600}, {.title = "ALIA primitive benchmark", .resizable = true});
     alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
     auto swapchain = device.create_swapchain({.target = win});
 
@@ -72,10 +70,8 @@ int main(int argc, char **argv) {
 
         auto frame = swapchain.begin_frame();
         frame.clear(alia::black);
-        std::uniform_int_distribution<int> x_distribution(
-            0, (std::max)(0, frame.target_size().x));
-        std::uniform_int_distribution<int> y_distribution(
-            0, (std::max)(0, frame.target_size().y));
+        std::uniform_int_distribution<int> x_distribution(0, (std::max)(0, frame.target_size().x));
+        std::uniform_int_distribution<int> y_distribution(0, (std::max)(0, frame.target_size().y));
         for (int i = 0; i < 100000; ++i) {
             const alia::vec2f a{
                 static_cast<float>(x_distribution(random)),
@@ -90,17 +86,14 @@ int main(int argc, char **argv) {
         // One transient submission: roughly 400k vertices and 600k indices.
         renderer.flush(frame);
 
-        alia::draw_text({
-            .target = frame,
-            .glyphs = glyphs,
-            .text = std::format(
-                "tick={}, avg frametime: {:.9f} ms",
-                tick,
-                1000.0 * fps.total().mean_frame_time()),
-            .texture_slot = 0,
-            .position = {100.0f, 100.0f},
-            .tint = alia::pure_yellow
-        });
+        alia::draw_text(
+            {.target = frame,
+             .glyphs = glyphs,
+             .text = std::format("tick={}, avg frametime: {:.9f} ms", tick, 1000.0 * fps.total().mean_frame_time()),
+             .texture_slot = 0,
+             .position = {100.0f, 100.0f},
+             .tint = alia::pure_yellow}
+        );
         frame.present();
         if (tick == 1)
             fps.reset(); // Exclude the first completed frame as warm-up.
@@ -112,6 +105,7 @@ int main(int argc, char **argv) {
     std::printf(
         "average frametime over %llu measured frames: %.9f ms\n",
         static_cast<unsigned long long>(measured.frames),
-        1000.0 * measured.mean_frame_time());
+        1000.0 * measured.mean_frame_time()
+    );
     return 0;
 }
