@@ -7,12 +7,12 @@
 #include "alia/gfx/bitmap/bitmap.hpp"
 #include "alia/gfx/bitmap/pixel_types.hpp"
 #include "alia/events/event_queue.hpp"
+#include "alia/os/terminate.hpp"
 
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <exception>
-#include <iostream>
 #include <span>
 #include <stdexcept>
 
@@ -111,98 +111,95 @@ alia::gfx_backend requested_backend(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
-    try {
-        alia::window win(
-            {800, 600},
-            {
-                .title = "ALIA shader example",
-                .resizable = true,
-            }
-        );
+    std::set_terminate(alia::terminate);
 
-        alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
-        auto swapchain = device.create_swapchain({.target = win});
-
-        alia::bitmap checker_bmp = make_checker_bitmap();
-        alia::texture checker_tex(device, checker_bmp);
-        alia::immediate_primitive_renderer renderer;
-
-        alia::shader_program shader(device, "shader_example", {
-            {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_vertex_shader}, .pixel = {d3d9_pixel_shader}},
-            {.backend = alia::gfx_backend::opengl, .vertex = {ogl_vertex_shader}, .pixel = {ogl_pixel_shader}},
-        });
-        shader.allocate_sampler("u_texture", 0);
-        auto projection_constant =
-            shader.allocate_constant<alia::transform>("u_projection", alia::shader_type::vertex);
-
-        auto transform_constant =
-            shader.allocate_constant<alia::transform>("u_transform", alia::shader_type::vertex);
-
-        auto tint_constant =
-            shader.allocate_constant<alia::color>("u_tint", alia::shader_type::pixel);
-
-        const alia::uv_vertex quad[] = {
-            {{-0.5f, -0.5f}, {0.0f, 0.0f}}, {{0.5f, -0.5f}, {1.0f, 0.0f}}, {{-0.5f, 0.5f}, {0.0f, 1.0f}},
-            {{0.5f, -0.5f}, {1.0f, 0.0f}}, {{0.5f, 0.5f}, {1.0f, 1.0f}}, {{-0.5f, 0.5f}, {0.0f, 1.0f}},
-        };
-
-        alia::event_queue events;
-        events.register_source(&win.get_event_source());
-
-        const auto start = std::chrono::steady_clock::now();
-        bool running = true;
-        while (running) {
-            win.poll();
-            while (!events.empty()) {
-                auto ev = events.pop();
-                if (ev.get_if<alia::window_close_event>()) {
-                    running = false;
-                } else if (auto *e = ev.get_if<alia::window_resize_event>()) {
-                    swapchain.on_resize(e->new_size);
-                } else if (auto *e = ev.get_if<alia::window_key_down_event>()) {
-                    if (e->key == alia::key::escape)
-                        running = false;
-                }
-            }
-
-            const auto now = std::chrono::steady_clock::now();
-            const float t = std::chrono::duration<float>(now - start).count();
-            const float pulse = 0.5f + 0.5f * std::sin(t * 2.0f);
-
-            const alia::transform model =
-                alia::transform::scale({220.0f, 220.0f}) *
-                alia::transform::rotate(t) *
-                alia::transform::translate({400.0f, 300.0f});
-
-            projection_constant.set_value(device.ortho_ui(win.size()));
-            transform_constant.set_value(model);
-            tint_constant.set_value(alia::color(1.0f, 0.65f + 0.35f * pulse, 0.8f, 1.0f));
-
-            auto frame = swapchain.begin_frame();
-            frame.clear(alia::color(0.06f, 0.07f, 0.09f, 1.0f));
-            {
-                auto shaded = frame.save_state();
-                frame.set_shader(shader);
-                frame.set_texture(0, checker_tex); // Program samplers may alternatively bind their own texture.
-                frame.draw<alia::uv_vertex>(quad);
-            }
-
-            renderer.draw_rect(
-                frame,
-                alia::rect_f::pos_size({260.0f, 160.0f}, {280.0f, 280.0f}),
-                alia::white,
-                2.0f
-            );
-            renderer.fill_rect(
-                frame,
-                alia::rect_f::pos_size({30.0f, 30.0f}, {80.0f, 80.0f}),
-                alia::color(0.1f, 0.8f, 0.45f, 0.75f)
-            );
-            frame.present();
+    alia::window win(
+        {800, 600},
+        {
+            .title = "ALIA shader example",
+            .resizable = true,
         }
-    } catch (const std::exception &e) {
-        std::cerr << "shader example failed: " << e.what() << '\n';
-        return 1;
+    );
+
+    alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
+    auto swapchain = device.create_swapchain({.target = win});
+
+    alia::bitmap checker_bmp = make_checker_bitmap();
+    alia::texture checker_tex(device, checker_bmp);
+    alia::immediate_primitive_renderer renderer;
+
+    alia::shader_program shader(device, "shader_example", {
+        {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_vertex_shader}, .pixel = {d3d9_pixel_shader}},
+        {.backend = alia::gfx_backend::opengl, .vertex = {ogl_vertex_shader}, .pixel = {ogl_pixel_shader}},
+    });
+    shader.allocate_sampler("u_texture", 0);
+    auto projection_constant =
+        shader.allocate_constant<alia::transform>("u_projection", alia::shader_type::vertex);
+
+    auto transform_constant =
+        shader.allocate_constant<alia::transform>("u_transform", alia::shader_type::vertex);
+
+    auto tint_constant =
+        shader.allocate_constant<alia::color>("u_tint", alia::shader_type::pixel);
+
+    const alia::uv_vertex quad[] = {
+        {{-0.5f, -0.5f}, {0.0f, 0.0f}}, {{0.5f, -0.5f}, {1.0f, 0.0f}}, {{-0.5f, 0.5f}, {0.0f, 1.0f}},
+        {{0.5f, -0.5f}, {1.0f, 0.0f}}, {{0.5f, 0.5f}, {1.0f, 1.0f}}, {{-0.5f, 0.5f}, {0.0f, 1.0f}},
+    };
+
+    alia::event_queue events;
+    events.register_source(&win.get_event_source());
+
+    const auto start = std::chrono::steady_clock::now();
+    bool running = true;
+    while (running) {
+        win.poll();
+        while (!events.empty()) {
+            auto ev = events.pop();
+            if (ev.get_if<alia::window_close_event>()) {
+                running = false;
+            } else if (auto *e = ev.get_if<alia::window_resize_event>()) {
+                swapchain.on_resize(e->new_size);
+            } else if (auto *e = ev.get_if<alia::window_key_down_event>()) {
+                if (e->key == alia::key::escape)
+                    running = false;
+            }
+        }
+
+        const auto now = std::chrono::steady_clock::now();
+        const float t = std::chrono::duration<float>(now - start).count();
+        const float pulse = 0.5f + 0.5f * std::sin(t * 2.0f);
+
+        const alia::transform model =
+            alia::transform::scale({220.0f, 220.0f}) *
+            alia::transform::rotate(t) *
+            alia::transform::translate({400.0f, 300.0f});
+
+        projection_constant.set_value(device.ortho_ui(win.size()));
+        transform_constant.set_value(model);
+        tint_constant.set_value(alia::color(1.0f, 0.65f + 0.35f * pulse, 0.8f, 1.0f));
+
+        auto frame = swapchain.begin_frame();
+        frame.clear(alia::color(0.06f, 0.07f, 0.09f, 1.0f));
+        {
+            auto shaded = frame.save_state();
+            frame.set_shader(shader);
+            frame.set_texture(0, checker_tex); // Program samplers may alternatively bind their own texture.
+            frame.draw<alia::uv_vertex>(quad);
+        }
+
+        renderer.draw_rect(
+            frame,
+            alia::rect_f::pos_size({260.0f, 160.0f}, {280.0f, 280.0f}),
+            alia::white,
+            2.0f
+        );
+        renderer.fill_rect(
+            frame,
+            alia::rect_f::pos_size({30.0f, 30.0f}, {80.0f, 80.0f}),
+            alia::color(0.1f, 0.8f, 0.45f, 0.75f)
+        );
+        frame.present();
     }
 
     return 0;

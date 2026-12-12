@@ -1,5 +1,7 @@
 #include "os_context.hpp"
+#include <algorithm>
 #include <mutex>
+#include <thread>
 #include <utility>
 
 #ifdef ALIA_COMPILE_PLATFORM_BACKEND_WIN32
@@ -22,6 +24,22 @@ namespace alia {
 
         std::vector<os_backend_factory> &registry() {
             static std::vector<os_backend_factory> value;
+            return value;
+        }
+
+        struct live_entry {
+            std::thread::id thread;
+            detail::live_os_context context;
+        };
+
+        // Never destroyed: contexts with static storage duration unregister during program teardown.
+        std::vector<live_entry> &live_contexts() {
+            static auto &value = *new std::vector<live_entry>;
+            return value;
+        }
+
+        std::mutex &live_contexts_mutex() {
+            static auto &value = *new std::mutex;
             return value;
         }
 
@@ -72,6 +90,8 @@ namespace alia {
                         throw;
                     }
                     result.handle_ = created.handle;
+                    std::lock_guard lock(live_contexts_mutex());
+                    live_contexts().push_back({std::this_thread::get_id(), {result.handle_, result.backend_.get()}});
                     return result;
                 }
             return {};
@@ -85,9 +105,19 @@ namespace alia {
         throw std::runtime_error("os_context::create: no usable OS backend");
     }
 
+    void os_context::destroy() noexcept {
+        if (!handle_)
+            return;
+        {
+            std::lock_guard lock(live_contexts_mutex());
+            std::erase_if(live_contexts(), [&](const live_entry &entry) { return entry.context.handle == handle_; });
+        }
+        backend_->destroy_context(handle_);
+        handle_ = nullptr;
+    }
+
     os_context::~os_context() {
-        if (handle_)
-            backend_->destroy_context(handle_);
+        destroy();
     }
 
     os_context::os_context(os_context &&other) noexcept
@@ -96,8 +126,7 @@ namespace alia {
 
     os_context &os_context::operator=(os_context &&other) noexcept {
         if (this != &other) {
-            if (handle_)
-                backend_->destroy_context(handle_);
+            destroy();
             handle_ = std::exchange(other.handle_, nullptr);
             backend_ = std::move(other.backend_);
         }
@@ -132,6 +161,13 @@ namespace alia {
     display_mode os_context::desktop_mode(int index) const {
         require_valid();
         return backend_->desktop_mode(handle_, index);
+    }
+
+    detail::live_os_context detail::find_live_os_context() {
+        std::lock_guard lock(live_contexts_mutex());
+        const auto &entries = live_contexts();
+        const auto found = std::ranges::find(entries.rbegin(), entries.rend(), std::this_thread::get_id(), &live_entry::thread);
+        return found != entries.rend() ? found->context : live_os_context{};
     }
 
     os_context &get_os_context() {

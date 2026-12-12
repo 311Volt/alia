@@ -5,6 +5,7 @@
 #include "alia/gfx/prim_buffers.hpp"
 #include "alia/gfx/text/font.hpp"
 #include "alia/os/window.hpp"
+#include "alia/os/terminate.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,7 +14,6 @@
 #include <cstdint>
 #include <exception>
 #include <format>
-#include <iostream>
 #include <numbers>
 #include <span>
 #include <stdexcept>
@@ -123,86 +123,83 @@ alia::gfx_backend requested_backend(int argc, char **argv) {
 } // namespace
 
 int main(int argc, char **argv) {
-    try {
-        alia::window win(
-            {800, 600},
-            {.title = "ALIA dynamic buffers", .resizable = true});
-        alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
-        auto swapchain = device.create_swapchain({.target = win});
+    std::set_terminate(alia::terminate);
 
-        auto grid = generate_grid(64, 64);
-        const auto indices = generate_indices(grid);
-        alia::vertex_buffer<alia::colored_vertex> vertex_buffer(
-            device,
-            std::span<const alia::colored_vertex>(grid.data.data(), grid.data.size()),
-            alia::buffer_usage::dynamic_mesh);
-        alia::index_buffer index_buffer(
-            device,
-            std::span<const std::uint32_t>(indices.data(), indices.size()),
-            alia::buffer_usage::static_mesh);
+    alia::window win(
+        {800, 600},
+        {.title = "ALIA dynamic buffers", .resizable = true});
+    alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
+    auto swapchain = device.create_swapchain({.target = win});
 
-        alia::ttf_font font = alia::load_ttf_font("./resources/roboto.ttf", 16);
-        alia::hardware_glyph_buffer glyphs(device, font);
+    auto grid = generate_grid(64, 64);
+    const auto indices = generate_indices(grid);
+    alia::vertex_buffer<alia::colored_vertex> vertex_buffer(
+        device,
+        std::span<const alia::colored_vertex>(grid.data.data(), grid.data.size()),
+        alia::buffer_usage::dynamic_mesh);
+    alia::index_buffer index_buffer(
+        device,
+        std::span<const std::uint32_t>(indices.data(), indices.size()),
+        alia::buffer_usage::static_mesh);
 
-        alia::event_queue events;
-        events.register_source(&win.get_event_source());
-        alia::fps_counter fps(0.25);
-        int displayed_fps = 0;
+    alia::ttf_font font = alia::load_ttf_font("./resources/roboto.ttf", 16);
+    alia::hardware_glyph_buffer glyphs(device, font);
 
-        bool running = true;
-        while (running) {
-            win.poll();
-            while (!events.empty()) {
-                const auto event = events.pop();
-                if (event.get_if<alia::window_close_event>())
-                    running = false;
-                else if (const auto *resize = event.get_if<alia::window_resize_event>())
-                    swapchain.on_resize(resize->new_size);
-                else if (const auto *key = event.get_if<alia::window_key_down_event>();
-                         key && key->key == alia::key::escape)
-                    running = false;
-            }
+    alia::event_queue events;
+    events.register_source(&win.get_event_source());
+    alia::fps_counter fps(0.25);
+    int displayed_fps = 0;
 
-            const double now = alia::get_time();
-            const double extent = sin2(now);
-            update_colors(grid, now, extent);
-            const int lock_size = (std::max)(
-                1, static_cast<int>(vertex_buffer.count() * extent));
-
-            if (auto locked = vertex_buffer.lock_write_only(0, lock_size))
-                std::copy_n(grid.data.begin(), lock_size, locked.view().begin());
-
-            auto frame = swapchain.begin_frame();
-            frame.clear(alia::black);
-            {
-                auto scaled = frame.push_world(alia::transform::scale(alia::vec2f(frame.target_size())));
-                frame.draw_indexed(vertex_buffer, index_buffer);
-            }
-
-            const std::string fps_text = std::format("{} fps", displayed_fps);
-            alia::draw_text({
-                .target = frame,
-                .glyphs = glyphs,
-                .text = fps_text,
-                .texture_slot = 0,
-                .position = {16.0f, 16.0f},
-                .tint = alia::black
-            });
-            alia::draw_text({
-                .target = frame,
-                .glyphs = glyphs,
-                .text = fps_text,
-                .texture_slot = 0,
-                .position = {15.0f, 15.0f},
-                .tint = alia::white
-            });
-            frame.present();
-            if (fps.count_frame())
-                displayed_fps = static_cast<int>(fps.interval().fps() + 0.5);
+    bool running = true;
+    while (running) {
+        win.poll();
+        while (!events.empty()) {
+            const auto event = events.pop();
+            if (event.get_if<alia::window_close_event>())
+                running = false;
+            else if (const auto *resize = event.get_if<alia::window_resize_event>())
+                swapchain.on_resize(resize->new_size);
+            else if (const auto *key = event.get_if<alia::window_key_down_event>();
+                     key && key->key == alia::key::escape)
+                running = false;
         }
-    } catch (const std::exception &error) {
-        std::cerr << "buffers example failed: " << error.what() << '\n';
-        return 1;
+
+        const double now = alia::get_time();
+        const double extent = sin2(now);
+        update_colors(grid, now, extent);
+        const int lock_size = (std::max)(
+            1, static_cast<int>(vertex_buffer.count() * extent));
+
+        if (auto locked = vertex_buffer.lock_write_only(0, lock_size))
+            std::copy_n(grid.data.begin(), lock_size, locked.view().begin());
+
+        auto frame = swapchain.begin_frame();
+        frame.clear(alia::black);
+        {
+            auto scaled = frame.push_world(alia::transform::scale(alia::vec2f(frame.target_size())));
+            frame.draw_indexed(vertex_buffer, index_buffer);
+        }
+
+        const std::string fps_text = std::format("{} fps", displayed_fps);
+        alia::draw_text({
+            .target = frame,
+            .glyphs = glyphs,
+            .text = fps_text,
+            .texture_slot = 0,
+            .position = {16.0f, 16.0f},
+            .tint = alia::black
+        });
+        alia::draw_text({
+            .target = frame,
+            .glyphs = glyphs,
+            .text = fps_text,
+            .texture_slot = 0,
+            .position = {15.0f, 15.0f},
+            .tint = alia::white
+        });
+        frame.present();
+        if (fps.count_frame())
+            displayed_fps = static_cast<int>(fps.interval().fps() + 0.5);
     }
     return 0;
 }

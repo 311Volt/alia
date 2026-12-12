@@ -5,12 +5,12 @@
 #include "alia/gfx/prim_buffers.hpp"
 #include "alia/gfx/shader.hpp"
 #include "alia/os/window.hpp"
+#include "alia/os/terminate.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <iostream>
 #include <span>
 #include <stdexcept>
 #include <string_view>
@@ -144,88 +144,85 @@ alia::gfx_backend requested_backend(int argc, char **argv) {
 } // namespace
 
 int main(int argc, char **argv) {
-    try {
-        alia::window win({1000, 700}, {.title = "ALIA instancing: 256 cubes and strips", .resizable = true});
-        auto device = alia::gfx_device::create(requested_backend(argc, argv));
-        if (!device.caps().instancing)
-            throw alia::unsupported_operation_exception("selected device does not support instancing");
-        auto swapchain = device.create_swapchain({.target = win, .framebuffer = {.depth_bits = {24, alia::require}}});
+    std::set_terminate(alia::terminate);
 
-        const auto cube = make_cube();
-        alia::vertex_buffer<alia::normal_vertex3d> cube_vertices(device, std::span<const alia::normal_vertex3d>(cube.vertices));
-        alia::index_buffer<std::uint16_t> cube_indices(device, std::span<const std::uint16_t>(cube.indices));
-        const std::array<alia::normal_vertex3d, 4> strip{{
-            {{-0.65f, 0.0f, -0.65f}, {0.0f, 1.0f, 0.0f}},
-            {{0.65f, 0.0f, -0.65f}, {0.0f, 1.0f, 0.0f}},
-            {{-0.65f, 0.0f, 0.65f}, {0.0f, 1.0f, 0.0f}},
-            {{0.65f, 0.0f, 0.65f}, {0.0f, 1.0f, 0.0f}},
-        }};
-        // Same vertex layout, different VBO: both draws must fetch their own geometry.
-        alia::vertex_buffer<alia::normal_vertex3d> strip_vertices(device, std::span<const alia::normal_vertex3d>(strip));
+    alia::window win({1000, 700}, {.title = "ALIA instancing: 256 cubes and strips", .resizable = true});
+    auto device = alia::gfx_device::create(requested_backend(argc, argv));
+    if (!device.caps().instancing)
+        throw alia::unsupported_operation_exception("selected device does not support instancing");
+    auto swapchain = device.create_swapchain({.target = win, .framebuffer = {.depth_bits = {24, alia::require}}});
 
-        constexpr int grid_size = 16;
-        constexpr int cube_count = grid_size * grid_size;
-        // Record zero is deliberately unused; both draws use nonzero first_instance.
-        std::vector<cube_instance> data(1 + 2 * cube_count);
-        for (int z = 0; z != grid_size; ++z) {
-            for (int x = 0; x != grid_size; ++x) {
-                const int i = z * grid_size + x;
-                const float px = (x - (grid_size - 1) * 0.5f) * 1.6f;
-                const float pz = (z - (grid_size - 1) * 0.5f) * 1.6f;
-                const float u = static_cast<float>(x) / (grid_size - 1);
-                const float v = static_cast<float>(z) / (grid_size - 1);
-                data[1 + i] = {{px, 0.0f, pz, 1.0f}, {0.2f + 0.7f * u, 0.3f + 0.6f * v, 0.9f - 0.5f * u, 1.0f}};
-                data[1 + cube_count + i] = {{px, -0.6f, pz, 1.0f}, {0.12f, 0.18f, 0.25f, 1.0f}};
-            }
+    const auto cube = make_cube();
+    alia::vertex_buffer<alia::normal_vertex3d> cube_vertices(device, std::span<const alia::normal_vertex3d>(cube.vertices));
+    alia::index_buffer<std::uint16_t> cube_indices(device, std::span<const std::uint16_t>(cube.indices));
+    const std::array<alia::normal_vertex3d, 4> strip{{
+        {{-0.65f, 0.0f, -0.65f}, {0.0f, 1.0f, 0.0f}},
+        {{0.65f, 0.0f, -0.65f}, {0.0f, 1.0f, 0.0f}},
+        {{-0.65f, 0.0f, 0.65f}, {0.0f, 1.0f, 0.0f}},
+        {{0.65f, 0.0f, 0.65f}, {0.0f, 1.0f, 0.0f}},
+    }};
+    // Same vertex layout, different VBO: both draws must fetch their own geometry.
+    alia::vertex_buffer<alia::normal_vertex3d> strip_vertices(device, std::span<const alia::normal_vertex3d>(strip));
+
+    constexpr int grid_size = 16;
+    constexpr int cube_count = grid_size * grid_size;
+    // Record zero is deliberately unused; both draws use nonzero first_instance.
+    std::vector<cube_instance> data(1 + 2 * cube_count);
+    for (int z = 0; z != grid_size; ++z) {
+        for (int x = 0; x != grid_size; ++x) {
+            const int i = z * grid_size + x;
+            const float px = (x - (grid_size - 1) * 0.5f) * 1.6f;
+            const float pz = (z - (grid_size - 1) * 0.5f) * 1.6f;
+            const float u = static_cast<float>(x) / (grid_size - 1);
+            const float v = static_cast<float>(z) / (grid_size - 1);
+            data[1 + i] = {{px, 0.0f, pz, 1.0f}, {0.2f + 0.7f * u, 0.3f + 0.6f * v, 0.9f - 0.5f * u, 1.0f}};
+            data[1 + cube_count + i] = {{px, -0.6f, pz, 1.0f}, {0.12f, 0.18f, 0.25f, 1.0f}};
         }
-        alia::instance_buffer<cube_instance> instances(device, std::span<const cube_instance>(data));
-        alia::shader_program shader(device, "instancing", {
-            {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_vertex_shader, {}, "main", "vs_3_0"}, .pixel = {d3d9_pixel_shader}},
-            {.backend = alia::gfx_backend::opengl, .vertex = {ogl_vertex_shader}, .pixel = {ogl_pixel_shader}},
-        });
-        auto view_projection = shader.allocate_constant<alia::transform>("u_view_projection", alia::shader_type::vertex);
-        auto rotation = shader.allocate_constant<alia::transform>("u_rotation", alia::shader_type::vertex);
+    }
+    alia::instance_buffer<cube_instance> instances(device, std::span<const cube_instance>(data));
+    alia::shader_program shader(device, "instancing", {
+        {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_vertex_shader, {}, "main", "vs_3_0"}, .pixel = {d3d9_pixel_shader}},
+        {.backend = alia::gfx_backend::opengl, .vertex = {ogl_vertex_shader}, .pixel = {ogl_pixel_shader}},
+    });
+    auto view_projection = shader.allocate_constant<alia::transform>("u_view_projection", alia::shader_type::vertex);
+    auto rotation = shader.allocate_constant<alia::transform>("u_rotation", alia::shader_type::vertex);
 
-        alia::event_queue events;
-        events.register_source(&win.get_event_source());
-        alia::frame_clock clock;
-        bool running = true;
-        while (running) {
-            win.poll();
-            while (!events.empty()) {
-                const auto event = events.pop();
-                if (event.get_if<alia::window_close_event>())
-                    running = false;
-                else if (const auto *resize = event.get_if<alia::window_resize_event>();
-                         resize && resize->new_size.x > 0 && resize->new_size.y > 0)
-                    swapchain.on_resize(resize->new_size);
-                else if (const auto *key = event.get_if<alia::window_key_down_event>();
-                         key && key->key == alia::key::escape)
-                    running = false;
-            }
-            if (!running)
-                break;
-
-            const float t = static_cast<float>(clock.tick().elapsed);
-            const auto size = swapchain.size();
-            const auto view = alia::transform::look_at({24.0f, 25.0f, 30.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
-            const auto projection = device.perspective_vfov(45.0f, static_cast<float>(size.x) / size.y, 0.1f, 100.0f);
-            view_projection.set_value(view * projection);
-
-            auto frame = swapchain.begin_frame();
-            frame.clear(alia::color(0.025f, 0.03f, 0.045f, 1.0f), 1.0f);
-            frame.set_shader(shader);
-            frame.set_blend(alia::no_blend);
-            frame.set_depth(alia::depth_test_write);
-            rotation.set_value(alia::transform::rotate_y(t * 0.7f));
-            frame.draw_indexed_instanced(cube_vertices, cube_indices, instances, 0, -1, 0, 1, cube_count);
-            rotation.set_value(alia::transform::identity());
-            frame.draw_instanced(strip_vertices, instances, 0, -1, 1 + cube_count, cube_count, alia::primitive_topology::triangle_strip);
-            frame.present();
+    alia::event_queue events;
+    events.register_source(&win.get_event_source());
+    alia::frame_clock clock;
+    bool running = true;
+    while (running) {
+        win.poll();
+        while (!events.empty()) {
+            const auto event = events.pop();
+            if (event.get_if<alia::window_close_event>())
+                running = false;
+            else if (const auto *resize = event.get_if<alia::window_resize_event>();
+                     resize && resize->new_size.x > 0 && resize->new_size.y > 0)
+                swapchain.on_resize(resize->new_size);
+            else if (const auto *key = event.get_if<alia::window_key_down_event>();
+                     key && key->key == alia::key::escape)
+                running = false;
         }
-    } catch (const std::exception &error) {
-        std::cerr << "instancing example failed: " << error.what() << '\n';
-        return 1;
+        if (!running)
+            break;
+
+        const float t = static_cast<float>(clock.tick().elapsed);
+        const auto size = swapchain.size();
+        const auto view = alia::transform::look_at({24.0f, 25.0f, 30.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
+        const auto projection = device.perspective_vfov(45.0f, static_cast<float>(size.x) / size.y, 0.1f, 100.0f);
+        view_projection.set_value(view * projection);
+
+        auto frame = swapchain.begin_frame();
+        frame.clear(alia::color(0.025f, 0.03f, 0.045f, 1.0f), 1.0f);
+        frame.set_shader(shader);
+        frame.set_blend(alia::no_blend);
+        frame.set_depth(alia::depth_test_write);
+        rotation.set_value(alia::transform::rotate_y(t * 0.7f));
+        frame.draw_indexed_instanced(cube_vertices, cube_indices, instances, 0, -1, 0, 1, cube_count);
+        rotation.set_value(alia::transform::identity());
+        frame.draw_instanced(strip_vertices, instances, 0, -1, 1 + cube_count, cube_count, alia::primitive_topology::triangle_strip);
+        frame.present();
     }
     return 0;
 }

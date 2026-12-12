@@ -6,12 +6,12 @@
 #include "alia/gfx/transform.hpp"
 #include "alia/events/event_queue.hpp"
 #include "alia/core/timing.hpp"
+#include "alia/os/terminate.hpp"
 
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <exception>
-#include <iostream>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -163,102 +163,99 @@ alia::gfx_backend requested_backend(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
-    try {
-        alia::window win(
-            {1000, 700},
-            {
-                .title = "ALIA buffered mesh",
-                .resizable = true,
-            }
-        );
+    std::set_terminate(alia::terminate);
 
-        alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
-        auto swapchain = device.create_swapchain({.target = win});
+    alia::window win(
+        {1000, 700},
+        {
+            .title = "ALIA buffered mesh",
+            .resizable = true,
+        }
+    );
 
-        mesh_data mesh = make_sphere_mesh(160, 320);
-        std::span<const alia::normal_vertex3d> vertex_span(mesh.vertices.data(), mesh.vertices.size());
-        std::span<const uint32_t> index_span(mesh.indices.data(), mesh.indices.size());
+    alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
+    auto swapchain = device.create_swapchain({.target = win});
 
-        alia::vertex_buffer<alia::normal_vertex3d> gpu_vertices(device, vertex_span, alia::buffer_usage::static_mesh);
-        alia::index_buffer gpu_indices(device, index_span, alia::buffer_usage::static_mesh);
+    mesh_data mesh = make_sphere_mesh(160, 320);
+    std::span<const alia::normal_vertex3d> vertex_span(mesh.vertices.data(), mesh.vertices.size());
+    std::span<const uint32_t> index_span(mesh.indices.data(), mesh.indices.size());
 
-        alia::shader_program shader(device, "buffered_mesh", {
-            {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_vertex_shader}, .pixel = {d3d9_pixel_shader}},
-            {.backend = alia::gfx_backend::opengl, .vertex = {ogl_vertex_shader}, .pixel = {ogl_pixel_shader}},
-        });
-        auto projection_constant =
-            shader.allocate_constant<alia::transform>("u_projection", alia::shader_type::vertex);
-        auto transform_constant =
-            shader.allocate_constant<alia::transform>("u_transform", alia::shader_type::vertex);
+    alia::vertex_buffer<alia::normal_vertex3d> gpu_vertices(device, vertex_span, alia::buffer_usage::static_mesh);
+    alia::index_buffer gpu_indices(device, index_span, alia::buffer_usage::static_mesh);
 
-        alia::event_queue events;
-        events.register_source(&win.get_event_source());
+    alia::shader_program shader(device, "buffered_mesh", {
+        {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_vertex_shader}, .pixel = {d3d9_pixel_shader}},
+        {.backend = alia::gfx_backend::opengl, .vertex = {ogl_vertex_shader}, .pixel = {ogl_pixel_shader}},
+    });
+    auto projection_constant =
+        shader.allocate_constant<alia::transform>("u_projection", alia::shader_type::vertex);
+    auto transform_constant =
+        shader.allocate_constant<alia::transform>("u_transform", alia::shader_type::vertex);
 
-        bool running = true;
-        bool use_buffered = true;
-        int displayed_fps = 0;
-        std::string title;
-        auto update_title = [&]() {
-            title = make_title(use_buffered, displayed_fps, mesh.vertices.size(), mesh.indices.size());
-            win.set_title(title.c_str());
-        };
+    alia::event_queue events;
+    events.register_source(&win.get_event_source());
 
-        update_title();
+    bool running = true;
+    bool use_buffered = true;
+    int displayed_fps = 0;
+    std::string title;
+    auto update_title = [&]() {
+        title = make_title(use_buffered, displayed_fps, mesh.vertices.size(), mesh.indices.size());
+        win.set_title(title.c_str());
+    };
 
-        alia::frame_clock clock;
-        alia::fps_counter fps;
-        while (running) {
-            win.poll();
+    update_title();
 
-            while (!events.empty()) {
-                auto ev = events.pop();
-                if (ev.get_if<alia::window_close_event>()) {
+    alia::frame_clock clock;
+    alia::fps_counter fps;
+    while (running) {
+        win.poll();
+
+        while (!events.empty()) {
+            auto ev = events.pop();
+            if (ev.get_if<alia::window_close_event>()) {
+                running = false;
+            } else if (auto *e = ev.get_if<alia::window_resize_event>()) {
+                swapchain.on_resize(e->new_size);
+            } else if (auto *e = ev.get_if<alia::window_key_down_event>()) {
+                if (e->key == alia::key::escape) {
                     running = false;
-                } else if (auto *e = ev.get_if<alia::window_resize_event>()) {
-                    swapchain.on_resize(e->new_size);
-                } else if (auto *e = ev.get_if<alia::window_key_down_event>()) {
-                    if (e->key == alia::key::escape) {
-                        running = false;
-                    } else if (e->key == alia::key::space) {
-                        use_buffered = !use_buffered;
-                        update_title();
-                    }
+                } else if (e->key == alia::key::space) {
+                    use_buffered = !use_buffered;
+                    update_title();
                 }
             }
-
-            const float t = static_cast<float>(clock.tick().elapsed);
-
-            const alia::transform projection = make_projection(win.size());
-            const alia::transform model =
-                alia::transform::scale(alia::vec3f{0.95f, 0.95f, 0.95f})
-                    .then_rotate_x(-0.35f)
-                    .then_rotate_y(t * 0.75f);
-
-            projection_constant.set_value(projection);
-            transform_constant.set_value(model);
-
-            auto frame = swapchain.begin_frame();
-            frame.clear(alia::color(0.025f, 0.03f, 0.04f, 1.0f), 1.0f);
-            {
-                auto scene = frame.save_state();
-                frame.set_projection(projection);
-                frame.set_world(model);
-                frame.set_shader(shader);
-                frame.set_depth(alia::depth_test_write);
-                if (use_buffered)
-                    frame.draw_indexed(gpu_vertices, gpu_indices);
-                else
-                    frame.draw_indexed(vertex_span, index_span);
-            }
-            frame.present();
-            if (fps.count_frame()) {
-                displayed_fps = static_cast<int>(fps.interval().fps() + 0.5);
-                update_title();
-            }
         }
-    } catch (const std::exception &e) {
-        std::cerr << "buffered mesh example failed: " << e.what() << '\n';
-        return 1;
+
+        const float t = static_cast<float>(clock.tick().elapsed);
+
+        const alia::transform projection = make_projection(win.size());
+        const alia::transform model =
+            alia::transform::scale(alia::vec3f{0.95f, 0.95f, 0.95f})
+                .then_rotate_x(-0.35f)
+                .then_rotate_y(t * 0.75f);
+
+        projection_constant.set_value(projection);
+        transform_constant.set_value(model);
+
+        auto frame = swapchain.begin_frame();
+        frame.clear(alia::color(0.025f, 0.03f, 0.04f, 1.0f), 1.0f);
+        {
+            auto scene = frame.save_state();
+            frame.set_projection(projection);
+            frame.set_world(model);
+            frame.set_shader(shader);
+            frame.set_depth(alia::depth_test_write);
+            if (use_buffered)
+                frame.draw_indexed(gpu_vertices, gpu_indices);
+            else
+                frame.draw_indexed(vertex_span, index_span);
+        }
+        frame.present();
+        if (fps.count_frame()) {
+            displayed_fps = static_cast<int>(fps.interval().fps() + 0.5);
+            update_title();
+        }
     }
 
     return 0;

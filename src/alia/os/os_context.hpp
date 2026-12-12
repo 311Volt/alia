@@ -37,7 +37,17 @@ namespace alia {
         os_context_handle *handle_ = nullptr;
         std::unique_ptr<os_backend_interface> backend_;
         void require_valid() const;
+        void destroy() noexcept;
     };
+    namespace detail {
+        struct live_os_context {
+            os_context_handle *handle = nullptr;
+            const os_backend_interface *backend = nullptr;
+        };
+        // The newest context alive on the calling thread, or nulls. Never creates one.
+        [[nodiscard]] live_os_context find_live_os_context();
+    } // namespace detail
+
     // Lazily created, thread-local context used by the legacy convenience APIs.
     os_context &get_os_context();
 } // namespace alia

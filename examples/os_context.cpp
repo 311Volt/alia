@@ -1,13 +1,17 @@
 #include <alia/os/os_context.hpp>
 #include <alia/os/clipboard.hpp>
 #include <alia/events/event_queue.hpp>
+#include <alia/os/terminate.hpp>
 #include <chrono>
 #include <clocale>
+#include <exception>
 #include <iostream>
 #include <string_view>
 #include <thread>
 
-int main(int argc, char **argv) try {
+int main(int argc, char **argv) {
+    std::set_terminate(alia::terminate);
+
     std::setlocale(LC_CTYPE, "");
     auto preferred = alia::os_backend::auto_;
     if (argc > 1) {
@@ -41,6 +45,4 @@ int main(int argc, char **argv) try {
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(8));
     }
-} catch (const std::exception &error) {
-    std::cerr << error.what() << '\n'; return 1;
 }

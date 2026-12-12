@@ -6,6 +6,7 @@
 #include "alia/os/display.hpp"
 #include "alia/os/monitor.hpp"
 #include "alia/os/window.hpp"
+#include "alia/os/terminate.hpp"
 
 #include <array>
 #include <exception>
@@ -169,129 +170,126 @@ namespace {
 }
 
 int main(int argc, char **argv) {
-    try {
-        const options opts = parse_arguments(argc, argv);
-        print_monitors();
+    std::set_terminate(alia::terminate);
 
-        alia::vec2i initial_size{800, 600};
-        if (opts.fullscreen_mode)
-            initial_size = opts.fullscreen_mode->size;
-        alia::window_options window_options;
-        window_options.title = "ALIA display config";
-        window_options.mode = opts.mode;
-        window_options.resizable = opts.resizable;
-        window_options.borderless = opts.borderless;
-        window_options.monitor = opts.monitor;
-        window_options.refresh_rate = opts.fullscreen_mode
-            ? opts.fullscreen_mode->refresh_rate : 0;
-        window_options.generate_expose_events = opts.expose;
-        window_options.size_constraints = opts.constraints;
-        alia::window window(initial_size, window_options);
+    const options opts = parse_arguments(argc, argv);
+    print_monitors();
 
-        auto icon16 = checker_icon(16);
-        auto icon32 = checker_icon(32);
-        const std::array icons{icon16.view(), icon32.view()};
-        window.set_icons(icons);
-        screensaver_guard screensaver;
+    alia::vec2i initial_size{800, 600};
+    if (opts.fullscreen_mode)
+        initial_size = opts.fullscreen_mode->size;
+    alia::window_options window_options;
+    window_options.title = "ALIA display config";
+    window_options.mode = opts.mode;
+    window_options.resizable = opts.resizable;
+    window_options.borderless = opts.borderless;
+    window_options.monitor = opts.monitor;
+    window_options.refresh_rate = opts.fullscreen_mode
+        ? opts.fullscreen_mode->refresh_rate : 0;
+    window_options.generate_expose_events = opts.expose;
+    window_options.size_constraints = opts.constraints;
+    alia::window window(initial_size, window_options);
 
-        alia::gfx_device_config device_config;
-        device_config.adapter = opts.monitor;
-        auto device = alia::gfx_device::create(opts.backend, device_config);
-        auto swapchain = device.create_swapchain({
-            .target = window,
-            .vsync = opts.vsync,
-            .framebuffer = opts.framebuffer,
-        });
-        print_caps(device.caps());
-        print_properties(swapchain.properties());
+    auto icon16 = checker_icon(16);
+    auto icon32 = checker_icon(32);
+    const std::array icons{icon16.view(), icon32.view()};
+    window.set_icons(icons);
+    screensaver_guard screensaver;
 
-        alia::event_queue events;
-        events.register_source(&window.get_event_source());
-        const std::array triangle{
-            alia::colored_vertex{{400.0f, 80.0f}, {1.0f, 0.2f, 0.15f}},
-            alia::colored_vertex{{80.0f, 520.0f}, {0.15f, 0.9f, 0.3f}},
-            alia::colored_vertex{{720.0f, 520.0f}, {0.15f, 0.35f, 1.0f}},
-        };
+    alia::gfx_device_config device_config;
+    device_config.adapter = opts.monitor;
+    auto device = alia::gfx_device::create(opts.backend, device_config);
+    auto swapchain = device.create_swapchain({
+        .target = window,
+        .vsync = opts.vsync,
+        .framebuffer = opts.framebuffer,
+    });
+    print_caps(device.caps());
+    print_properties(swapchain.properties());
 
-        std::vector<alia::display_mode> modes = alia::get_display_modes(window.monitor());
-        std::size_t mode_index = 0;
-        bool running = true;
-        bool partial_present = false;
-        bool constraints_enabled = opts.constraints.min != alia::vec2i{} ||
-            opts.constraints.max != alia::vec2i{};
-        update_title(window);
-        while (running) {
-            window.poll();
-            while (!events.empty()) {
-                auto event = events.pop();
-                if (event.get_if<alia::window_close_event>()) {
-                    running = false;
-                } else if (const auto *resize = event.get_if<alia::window_resize_event>()) {
-                    if (resize->new_size.x > 0 && resize->new_size.y > 0)
-                        swapchain.on_resize(resize->new_size);
-                    std::cout << "resize " << resize->new_size.x << 'x' << resize->new_size.y << '\n';
-                } else if (const auto *expose = event.get_if<alia::window_expose_event>()) {
-                    std::cout << "expose " << expose->area.left() << ',' << expose->area.top()
-                              << ' ' << expose->area.width() << 'x' << expose->area.height() << '\n';
-                } else if (const auto *key = event.get_if<alia::window_key_down_event>()) {
-                    switch (key->key) {
-                    case alia::key::escape: running = false; break;
-                    case alia::key::F:
-                        if (window.fullscreen_mode() == alia::window_fullscreen_mode::fullscreen)
-                            window.set_fullscreen(false);
-                        else if (!modes.empty())
-                            window.set_fullscreen(modes[mode_index]);
+    alia::event_queue events;
+    events.register_source(&window.get_event_source());
+    const std::array triangle{
+        alia::colored_vertex{{400.0f, 80.0f}, {1.0f, 0.2f, 0.15f}},
+        alia::colored_vertex{{80.0f, 520.0f}, {0.15f, 0.9f, 0.3f}},
+        alia::colored_vertex{{720.0f, 520.0f}, {0.15f, 0.35f, 1.0f}},
+    };
+
+    std::vector<alia::display_mode> modes = alia::get_display_modes(window.monitor());
+    std::size_t mode_index = 0;
+    bool running = true;
+    bool partial_present = false;
+    bool constraints_enabled = opts.constraints.min != alia::vec2i{} ||
+        opts.constraints.max != alia::vec2i{};
+    update_title(window);
+    while (running) {
+        window.poll();
+        while (!events.empty()) {
+            auto event = events.pop();
+            if (event.get_if<alia::window_close_event>()) {
+                running = false;
+            } else if (const auto *resize = event.get_if<alia::window_resize_event>()) {
+                if (resize->new_size.x > 0 && resize->new_size.y > 0)
+                    swapchain.on_resize(resize->new_size);
+                std::cout << "resize " << resize->new_size.x << 'x' << resize->new_size.y << '\n';
+            } else if (const auto *expose = event.get_if<alia::window_expose_event>()) {
+                std::cout << "expose " << expose->area.left() << ',' << expose->area.top()
+                          << ' ' << expose->area.width() << 'x' << expose->area.height() << '\n';
+            } else if (const auto *key = event.get_if<alia::window_key_down_event>()) {
+                switch (key->key) {
+                case alia::key::escape: running = false; break;
+                case alia::key::F:
+                    if (window.fullscreen_mode() == alia::window_fullscreen_mode::fullscreen)
+                        window.set_fullscreen(false);
+                    else if (!modes.empty())
+                        window.set_fullscreen(modes[mode_index]);
+                    else
+                        window.set_fullscreen(true);
+                    break;
+                case alia::key::left_bracket:
+                case alia::key::right_bracket:
+                    if (!modes.empty()) {
+                        if (key->key == alia::key::right_bracket)
+                            mode_index = (mode_index + 1) % modes.size();
                         else
-                            window.set_fullscreen(true);
-                        break;
-                    case alia::key::left_bracket:
-                    case alia::key::right_bracket:
-                        if (!modes.empty()) {
-                            if (key->key == alia::key::right_bracket)
-                                mode_index = (mode_index + 1) % modes.size();
-                            else
-                                mode_index = (mode_index + modes.size() - 1) % modes.size();
-                            if (window.fullscreen_mode() == alia::window_fullscreen_mode::fullscreen)
-                                window.set_fullscreen(modes[mode_index]);
-                        }
-                        break;
-                    case alia::key::W:
-                        window.set_fullscreen_window(!window.is_fullscreen_window());
-                        break;
-                    case alia::key::R: window.set_resizable(!window.is_resizable()); break;
-                    case alia::key::B: window.set_borderless(!window.is_borderless()); break;
-                    case alia::key::M:
-                        if (window.is_maximized()) window.restore(); else window.maximize();
-                        break;
-                    case alia::key::N: window.minimize(); break;
-                    case alia::key::C:
-                        constraints_enabled = !constraints_enabled;
-                        if (constraints_enabled)
-                            window.set_size_constraints({{320, 240}, {1280, 720}});
-                        window.apply_size_constraints(constraints_enabled);
-                        break;
-                    case alia::key::U: partial_present = true; break;
-                    default: break;
+                            mode_index = (mode_index + modes.size() - 1) % modes.size();
+                        if (window.fullscreen_mode() == alia::window_fullscreen_mode::fullscreen)
+                            window.set_fullscreen(modes[mode_index]);
                     }
-                    update_title(window);
+                    break;
+                case alia::key::W:
+                    window.set_fullscreen_window(!window.is_fullscreen_window());
+                    break;
+                case alia::key::R: window.set_resizable(!window.is_resizable()); break;
+                case alia::key::B: window.set_borderless(!window.is_borderless()); break;
+                case alia::key::M:
+                    if (window.is_maximized()) window.restore(); else window.maximize();
+                    break;
+                case alia::key::N: window.minimize(); break;
+                case alia::key::C:
+                    constraints_enabled = !constraints_enabled;
+                    if (constraints_enabled)
+                        window.set_size_constraints({{320, 240}, {1280, 720}});
+                    window.apply_size_constraints(constraints_enabled);
+                    break;
+                case alia::key::U: partial_present = true; break;
+                default: break;
                 }
-            }
-            if (!running) break;
-
-            auto frame = swapchain.begin_frame();
-            frame.clear(alia::color{0.08f, 0.1f, 0.16f, 1.0f});
-            frame.draw<alia::colored_vertex>(triangle);
-            if (partial_present) {
-                const auto size = frame.target_size();
-                frame.present(alia::rect_i::pos_size({}, {size.x / 2, size.y / 2}));
-                partial_present = false;
-            } else {
-                frame.present();
+                update_title(window);
             }
         }
-    } catch (const std::exception &error) {
-        std::cerr << "display_config example failed: " << error.what() << '\n';
-        return 1;
+        if (!running) break;
+
+        auto frame = swapchain.begin_frame();
+        frame.clear(alia::color{0.08f, 0.1f, 0.16f, 1.0f});
+        frame.draw<alia::colored_vertex>(triangle);
+        if (partial_present) {
+            const auto size = frame.target_size();
+            frame.present(alia::rect_i::pos_size({}, {size.x / 2, size.y / 2}));
+            partial_present = false;
+        } else {
+            frame.present();
+        }
     }
     return 0;
 }

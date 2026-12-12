@@ -6,12 +6,12 @@
 #include "alia/gfx/texture.hpp"
 #include "alia/io/mouse.hpp"
 #include "alia/os/window.hpp"
+#include "alia/os/terminate.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdlib>
 #include <exception>
-#include <iostream>
 #include <stdexcept>
 #include <string_view>
 
@@ -117,66 +117,63 @@ alia::gfx_backend requested_backend(int argc, char **argv) {
 } // namespace
 
 int main(int argc, char **argv) {
-    try {
-        std::srand(1);
-        alia::window win(
-            {800, 600},
-            {.title = "ALIA cursor glow shader", .resizable = true});
-        alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
-        auto swapchain = device.create_swapchain({.target = win});
+    std::set_terminate(alia::terminate);
 
-        alia::texture noise(device, alia::load_image("./resources/bluenoise.png"));
-        noise.set_sampler(alia::nearest_wrap);
+    std::srand(1);
+    alia::window win(
+        {800, 600},
+        {.title = "ALIA cursor glow shader", .resizable = true});
+    alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
+    auto swapchain = device.create_swapchain({.target = win});
 
-        alia::shader_program shader(device, "cursor_glow", {
-            {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_vertex_shader}, .pixel = {d3d9_pixel_shader}},
-            {.backend = alia::gfx_backend::opengl, .vertex = {ogl_vertex_shader}, .pixel = {ogl_pixel_shader}},
-        });
-        auto projection_constant = shader.allocate_constant<alia::transform>(
-            "u_projection", alia::shader_type::vertex);
-        auto mouse_constant = shader.allocate_constant<alia::vec2f>(
-            "mouse_pos", alia::shader_type::pixel);
-        auto dither_constant = shader.allocate_constant<alia::vec2f>(
-            "dither_offset", alia::shader_type::pixel);
-        shader.allocate_sampler("blue_noise", 0);
+    alia::texture noise(device, alia::load_image("./resources/bluenoise.png"));
+    noise.set_sampler(alia::nearest_wrap);
 
-        alia::event_queue events;
-        events.register_source(&win.get_event_source());
-        alia::vec2f mouse_position{400.0f, 300.0f};
+    alia::shader_program shader(device, "cursor_glow", {
+        {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_vertex_shader}, .pixel = {d3d9_pixel_shader}},
+        {.backend = alia::gfx_backend::opengl, .vertex = {ogl_vertex_shader}, .pixel = {ogl_pixel_shader}},
+    });
+    auto projection_constant = shader.allocate_constant<alia::transform>(
+        "u_projection", alia::shader_type::vertex);
+    auto mouse_constant = shader.allocate_constant<alia::vec2f>(
+        "mouse_pos", alia::shader_type::pixel);
+    auto dither_constant = shader.allocate_constant<alia::vec2f>(
+        "dither_offset", alia::shader_type::pixel);
+    shader.allocate_sampler("blue_noise", 0);
 
-        bool running = true;
-        while (running) {
-            win.poll();
-            while (!events.empty()) {
-                const auto event = events.pop();
-                if (event.get_if<alia::window_close_event>())
-                    running = false;
-                else if (const auto *resize = event.get_if<alia::window_resize_event>())
-                    swapchain.on_resize(resize->new_size);
-                else if (const auto *key = event.get_if<alia::window_key_down_event>();
-                         key && key->key == alia::key::escape)
-                    running = false;
-                else if (const auto *mouse = event.get_if<alia::mouse_axes_event>())
-                    mouse_position = alia::vec2f(mouse->position);
-            }
+    alia::event_queue events;
+    events.register_source(&win.get_event_source());
+    alia::vec2f mouse_position{400.0f, 300.0f};
 
-            auto frame = swapchain.begin_frame();
-            frame.clear(alia::black);
-            projection_constant.set_value(device.ortho_ui(frame.target_size()));
-            mouse_constant.set_value(mouse_position);
-            dither_constant.set_value({
-                static_cast<float>(std::rand() % 64) / 64.0f,
-                static_cast<float>(std::rand() % 64) / 64.0f,
-            });
-            frame.set_shader(shader);
-            frame.set_texture(0, noise, alia::nearest_wrap);
-            const auto quad = fullscreen_quad(frame.target_size());
-            frame.draw<position_vertex>(quad);
-            frame.present();
+    bool running = true;
+    while (running) {
+        win.poll();
+        while (!events.empty()) {
+            const auto event = events.pop();
+            if (event.get_if<alia::window_close_event>())
+                running = false;
+            else if (const auto *resize = event.get_if<alia::window_resize_event>())
+                swapchain.on_resize(resize->new_size);
+            else if (const auto *key = event.get_if<alia::window_key_down_event>();
+                     key && key->key == alia::key::escape)
+                running = false;
+            else if (const auto *mouse = event.get_if<alia::mouse_axes_event>())
+                mouse_position = alia::vec2f(mouse->position);
         }
-    } catch (const std::exception &error) {
-        std::cerr << "shader2 example failed: " << error.what() << '\n';
-        return 1;
+
+        auto frame = swapchain.begin_frame();
+        frame.clear(alia::black);
+        projection_constant.set_value(device.ortho_ui(frame.target_size()));
+        mouse_constant.set_value(mouse_position);
+        dither_constant.set_value({
+            static_cast<float>(std::rand() % 64) / 64.0f,
+            static_cast<float>(std::rand() % 64) / 64.0f,
+        });
+        frame.set_shader(shader);
+        frame.set_texture(0, noise, alia::nearest_wrap);
+        const auto quad = fullscreen_quad(frame.target_size());
+        frame.draw<position_vertex>(quad);
+        frame.present();
     }
     return 0;
 }

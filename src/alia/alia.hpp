@@ -18,6 +18,7 @@
 #include "os/clipboard.hpp"
 #include "os/platform.hpp"
 #include "os/os_context.hpp"
+#include "os/terminate.hpp"
 
 #include "io/keycodes.hpp"
 #include "io/keyboard.hpp"

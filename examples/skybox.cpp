@@ -9,6 +9,7 @@
 #include "alia/io/keyboard.hpp"
 #include "alia/io/mouse.hpp"
 #include "alia/os/window.hpp"
+#include "alia/os/terminate.hpp"
 
 #include <algorithm>
 #include <array>
@@ -17,7 +18,6 @@
 #include <cstdint>
 #include <exception>
 #include <format>
-#include <iostream>
 #include <span>
 #include <stdexcept>
 #include <string_view>
@@ -150,171 +150,168 @@ alia::gfx_backend requested_backend(int argc, char **argv) {
 } // namespace
 
 int main(int argc, char **argv) {
-    try {
-        alia::window window(
-            {960, 600}, {.title = "ALIA cube texture skybox", .resizable = true});
-        auto device = alia::gfx_device::create(requested_backend(argc, argv));
-        auto swapchain = device.create_swapchain({.target = window});
+    std::set_terminate(alia::terminate);
 
-        if (!device.caps().cube_textures)
-            throw std::runtime_error("selected device does not support cube textures");
-        if (!device.caps().render_to_texture)
-            throw std::runtime_error("selected device does not support render-to-texture");
+    alia::window window(
+        {960, 600}, {.title = "ALIA cube texture skybox", .resizable = true});
+    auto device = alia::gfx_device::create(requested_backend(argc, argv));
+    auto swapchain = device.create_swapchain({.target = window});
 
-        auto face_bitmaps = make_sky_faces();
-        alia::cube_texture sky(
-            device,
-            std::span<const alia::bitmap, alia::cube_face_count>(face_bitmaps),
-            {.format = alia::pixel_format::bgra8888});
-        auto blank_faces = make_blank_faces();
-        alia::cube_texture rendered(
-            device,
-            std::span<const alia::bitmap, alia::cube_face_count>(blank_faces),
-            {.usage = alia::texture_usage::render_target});
-        alia::cube_texture copied(
-            device,
-            std::span<const alia::bitmap, alia::cube_face_count>(blank_faces));
+    if (!device.caps().cube_textures)
+        throw std::runtime_error("selected device does not support cube textures");
+    if (!device.caps().render_to_texture)
+        throw std::runtime_error("selected device does not support render-to-texture");
 
-        alia::shader_program sky_shader(device, "skybox", {
-            {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_vertex_shader}, .pixel = {d3d9_pixel_shader}},
-            {.backend = alia::gfx_backend::opengl, .vertex = {ogl_vertex_shader}, .pixel = {ogl_pixel_shader}},
-        });
-        auto view_projection = sky_shader.allocate_constant<alia::transform>(
-            "u_view_proj", alia::shader_type::vertex);
-        auto sky_sampler = sky_shader.allocate_sampler("u_sky", 0);
+    auto face_bitmaps = make_sky_faces();
+    alia::cube_texture sky(
+        device,
+        std::span<const alia::bitmap, alia::cube_face_count>(face_bitmaps),
+        {.format = alia::pixel_format::bgra8888});
+    auto blank_faces = make_blank_faces();
+    alia::cube_texture rendered(
+        device,
+        std::span<const alia::bitmap, alia::cube_face_count>(blank_faces),
+        {.usage = alia::texture_usage::render_target});
+    alia::cube_texture copied(
+        device,
+        std::span<const alia::bitmap, alia::cube_face_count>(blank_faces));
 
-        const std::array cube_vertices{
-            alia::vertex3d{{-1.0f, -1.0f, -1.0f}},
-            alia::vertex3d{{ 1.0f, -1.0f, -1.0f}},
-            alia::vertex3d{{ 1.0f,  1.0f, -1.0f}},
-            alia::vertex3d{{-1.0f,  1.0f, -1.0f}},
-            alia::vertex3d{{-1.0f, -1.0f,  1.0f}},
-            alia::vertex3d{{ 1.0f, -1.0f,  1.0f}},
-            alia::vertex3d{{ 1.0f,  1.0f,  1.0f}},
-            alia::vertex3d{{-1.0f,  1.0f,  1.0f}},
-        };
-        const std::array<std::uint32_t, 36> cube_indices{{
-            0, 1, 2, 0, 2, 3, 5, 4, 7, 5, 7, 6,
-            4, 0, 3, 4, 3, 7, 1, 5, 6, 1, 6, 2,
-            3, 2, 6, 3, 6, 7, 4, 5, 1, 4, 1, 0,
-        }};
+    alia::shader_program sky_shader(device, "skybox", {
+        {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_vertex_shader}, .pixel = {d3d9_pixel_shader}},
+        {.backend = alia::gfx_backend::opengl, .vertex = {ogl_vertex_shader}, .pixel = {ogl_pixel_shader}},
+    });
+    auto view_projection = sky_shader.allocate_constant<alia::transform>(
+        "u_view_proj", alia::shader_type::vertex);
+    auto sky_sampler = sky_shader.allocate_sampler("u_sky", 0);
 
-        alia::primitive_renderer primitives;
+    const std::array cube_vertices{
+        alia::vertex3d{{-1.0f, -1.0f, -1.0f}},
+        alia::vertex3d{{ 1.0f, -1.0f, -1.0f}},
+        alia::vertex3d{{ 1.0f,  1.0f, -1.0f}},
+        alia::vertex3d{{-1.0f,  1.0f, -1.0f}},
+        alia::vertex3d{{-1.0f, -1.0f,  1.0f}},
+        alia::vertex3d{{ 1.0f, -1.0f,  1.0f}},
+        alia::vertex3d{{ 1.0f,  1.0f,  1.0f}},
+        alia::vertex3d{{-1.0f,  1.0f,  1.0f}},
+    };
+    const std::array<std::uint32_t, 36> cube_indices{{
+        0, 1, 2, 0, 2, 3, 5, 4, 7, 5, 7, 6,
+        4, 0, 3, 4, 3, 7, 1, 5, 6, 1, 6, 2,
+        3, 2, 6, 3, 6, 7, 4, 5, 1, 4, 1, 0,
+    }};
 
-        alia::ttf_font font = alia::load_ttf_font("./resources/roboto.ttf", 17);
-        alia::hardware_glyph_buffer glyphs(device, font);
+    alia::primitive_renderer primitives;
 
-        alia::event_queue events;
-        events.register_source(&window.get_event_source());
-        float yaw = 0.0f;
-        float pitch = 0.0f;
-        int active_texture = 0;
-        alia::frame_clock clock;
+    alia::ttf_font font = alia::load_ttf_font("./resources/roboto.ttf", 17);
+    alia::hardware_glyph_buffer glyphs(device, font);
 
-        bool running = true;
-        while (running) {
-            window.poll();
-            while (!events.empty()) {
-                const auto event = events.pop();
-                if (event.get_if<alia::window_close_event>()) {
+    alia::event_queue events;
+    events.register_source(&window.get_event_source());
+    float yaw = 0.0f;
+    float pitch = 0.0f;
+    int active_texture = 0;
+    alia::frame_clock clock;
+
+    bool running = true;
+    while (running) {
+        window.poll();
+        while (!events.empty()) {
+            const auto event = events.pop();
+            if (event.get_if<alia::window_close_event>()) {
+                running = false;
+            } else if (const auto *resize = event.get_if<alia::window_resize_event>()) {
+                swapchain.on_resize(resize->new_size);
+            } else if (const auto *key = event.get_if<alia::window_key_down_event>()) {
+                if (key->key == alia::key::escape)
                     running = false;
-                } else if (const auto *resize = event.get_if<alia::window_resize_event>()) {
-                    swapchain.on_resize(resize->new_size);
-                } else if (const auto *key = event.get_if<alia::window_key_down_event>()) {
-                    if (key->key == alia::key::escape)
-                        running = false;
-                    else if (key->key == alia::key::space)
-                        active_texture = (active_texture + 1) % 3;
-                    else if (key->key == alia::key::L)
-                        stamp_positive_z(sky);
-                } else if (const auto *mouse = event.get_if<alia::mouse_axes_event>()) {
-                    yaw += static_cast<float>(mouse->delta.x) * 0.004f;
-                    pitch -= static_cast<float>(mouse->delta.y) * 0.004f;
-                }
+                else if (key->key == alia::key::space)
+                    active_texture = (active_texture + 1) % 3;
+                else if (key->key == alia::key::L)
+                    stamp_positive_z(sky);
+            } else if (const auto *mouse = event.get_if<alia::mouse_axes_event>()) {
+                yaw += static_cast<float>(mouse->delta.x) * 0.004f;
+                pitch -= static_cast<float>(mouse->delta.y) * 0.004f;
             }
-
-            const double now = alia::get_time();
-            const float dt = static_cast<float>(clock.tick(now).delta);
-            const alia::keyboard_state keyboard = alia::get_keyboard_state();
-            if (keyboard[alia::key::left])
-                yaw -= 1.25f * dt;
-            if (keyboard[alia::key::right])
-                yaw += 1.25f * dt;
-            if (keyboard[alia::key::up])
-                pitch += 1.25f * dt;
-            if (keyboard[alia::key::down])
-                pitch -= 1.25f * dt;
-            pitch = std::clamp(pitch, -1.45f, 1.45f);
-
-            auto frame = swapchain.begin_frame();
-
-            // Replace a shader-owned binding left by the previous frame before
-            // selecting a cube face as a render target.
-            frame.set_texture(0, sky);
-            const int animated_face = static_cast<int>(now) % alia::cube_face_count;
-            const auto face = static_cast<alia::cube_face>(animated_face);
-            frame.set_target(rendered, face);
-            const float phase = static_cast<float>(std::fmod(now, 1.0));
-            frame.clear(alia::color(0.025f, 0.035f, 0.06f, 1.0f));
-            {
-                auto face_state = frame.save_state();
-                frame.set_blend(alia::no_blend);
-                primitives.fill_rect(
-                    frame,
-                    alia::rect_f::pos_size({12.0f + phase * 68.0f, 20.0f}, {38.0f, 88.0f}),
-                    alia::color(0.95f, 0.26f, 0.12f, 1.0f));
-                primitives.draw_line(
-                    frame, {8.0f, 112.0f}, {120.0f, 16.0f},
-                    alia::color(0.2f, 0.85f, 1.0f, 1.0f), 6.0f);
-                primitives.flush(frame);
-                frame.copy_to_texture(
-                    copied, face, alia::rect_i::pos_size({}, {128, 128}));
-            }
-
-            frame.set_target();
-            frame.clear(alia::color(0.015f, 0.02f, 0.035f, 1.0f));
-            {
-                auto scene = frame.save_state();
-                const auto target_size = frame.target_size();
-                const float aspect = target_size.y > 0
-                    ? static_cast<float>(target_size.x) / target_size.y : 1.0f;
-                const alia::vec3f direction{
-                    std::cos(pitch) * std::sin(yaw),
-                    std::sin(pitch),
-                    std::cos(pitch) * std::cos(yaw),
-                };
-                frame.set_projection(device.perspective_vfov(78.0f, aspect, 0.05f, 10.0f));
-                frame.set_view(alia::transform::look_at(
-                    {}, direction, {0.0f, 1.0f, 0.0f}));
-                view_projection.set_value(frame.view() * frame.projection());
-                if (active_texture == 0)
-                    sky_sampler.set_texture(sky);
-                else if (active_texture == 1)
-                    sky_sampler.set_texture(rendered);
-                else
-                    sky_sampler.set_texture(copied);
-                frame.set_shader(sky_shader);
-                frame.set_blend(alia::no_blend);
-                frame.draw_indexed<alia::vertex3d>(cube_vertices, cube_indices);
-            }
-
-            static constexpr std::array<std::string_view, 3> labels{
-                "uploaded sky", "rendered faces", "copied faces"};
-            alia::draw_text({
-                .target = frame,
-                .glyphs = glyphs,
-                .text = std::format(
-                    "{} | animated face {} | Space: source  L: stamp +Z  arrows/mouse: look",
-                    labels[static_cast<std::size_t>(active_texture)], animated_face),
-                .texture_slot = 0,
-                .position = {14.0f, 14.0f},
-                .tint = alia::white
-            });
-            frame.present();
         }
-    } catch (const std::exception &error) {
-        std::cerr << "skybox example failed: " << error.what() << '\n';
-        return 1;
+
+        const double now = alia::get_time();
+        const float dt = static_cast<float>(clock.tick(now).delta);
+        const alia::keyboard_state keyboard = alia::get_keyboard_state();
+        if (keyboard[alia::key::left])
+            yaw -= 1.25f * dt;
+        if (keyboard[alia::key::right])
+            yaw += 1.25f * dt;
+        if (keyboard[alia::key::up])
+            pitch += 1.25f * dt;
+        if (keyboard[alia::key::down])
+            pitch -= 1.25f * dt;
+        pitch = std::clamp(pitch, -1.45f, 1.45f);
+
+        auto frame = swapchain.begin_frame();
+
+        // Replace a shader-owned binding left by the previous frame before
+        // selecting a cube face as a render target.
+        frame.set_texture(0, sky);
+        const int animated_face = static_cast<int>(now) % alia::cube_face_count;
+        const auto face = static_cast<alia::cube_face>(animated_face);
+        frame.set_target(rendered, face);
+        const float phase = static_cast<float>(std::fmod(now, 1.0));
+        frame.clear(alia::color(0.025f, 0.035f, 0.06f, 1.0f));
+        {
+            auto face_state = frame.save_state();
+            frame.set_blend(alia::no_blend);
+            primitives.fill_rect(
+                frame,
+                alia::rect_f::pos_size({12.0f + phase * 68.0f, 20.0f}, {38.0f, 88.0f}),
+                alia::color(0.95f, 0.26f, 0.12f, 1.0f));
+            primitives.draw_line(
+                frame, {8.0f, 112.0f}, {120.0f, 16.0f},
+                alia::color(0.2f, 0.85f, 1.0f, 1.0f), 6.0f);
+            primitives.flush(frame);
+            frame.copy_to_texture(
+                copied, face, alia::rect_i::pos_size({}, {128, 128}));
+        }
+
+        frame.set_target();
+        frame.clear(alia::color(0.015f, 0.02f, 0.035f, 1.0f));
+        {
+            auto scene = frame.save_state();
+            const auto target_size = frame.target_size();
+            const float aspect = target_size.y > 0
+                ? static_cast<float>(target_size.x) / target_size.y : 1.0f;
+            const alia::vec3f direction{
+                std::cos(pitch) * std::sin(yaw),
+                std::sin(pitch),
+                std::cos(pitch) * std::cos(yaw),
+            };
+            frame.set_projection(device.perspective_vfov(78.0f, aspect, 0.05f, 10.0f));
+            frame.set_view(alia::transform::look_at(
+                {}, direction, {0.0f, 1.0f, 0.0f}));
+            view_projection.set_value(frame.view() * frame.projection());
+            if (active_texture == 0)
+                sky_sampler.set_texture(sky);
+            else if (active_texture == 1)
+                sky_sampler.set_texture(rendered);
+            else
+                sky_sampler.set_texture(copied);
+            frame.set_shader(sky_shader);
+            frame.set_blend(alia::no_blend);
+            frame.draw_indexed<alia::vertex3d>(cube_vertices, cube_indices);
+        }
+
+        static constexpr std::array<std::string_view, 3> labels{
+            "uploaded sky", "rendered faces", "copied faces"};
+        alia::draw_text({
+            .target = frame,
+            .glyphs = glyphs,
+            .text = std::format(
+                "{} | animated face {} | Space: source  L: stamp +Z  arrows/mouse: look",
+                labels[static_cast<std::size_t>(active_texture)], animated_face),
+            .texture_slot = 0,
+            .position = {14.0f, 14.0f},
+            .tint = alia::white
+        });
+        frame.present();
     }
     return 0;
 }

@@ -8,6 +8,7 @@
 #include "alia/gfx/text/font.hpp"
 #include "alia/gfx/texture.hpp"
 #include "alia/os/window.hpp"
+#include "alia/os/terminate.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,7 +16,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <iostream>
 #include <numbers>
 #include <span>
 #include <stdexcept>
@@ -310,145 +310,142 @@ alia::gfx_backend requested_backend(int argc, char **argv) {
 } // namespace
 
 int main(int argc, char **argv) {
-    try {
-        alia::window window(
-            {960, 640},
-            {.title = "ALIA normal-mapped cube reflections", .resizable = true});
-        auto device = alia::gfx_device::create(requested_backend(argc, argv));
-        alia::swapchain_config swapchain_config{.target = window};
-        swapchain_config.framebuffer.depth_bits = {24, alia::require};
-        auto swapchain = device.create_swapchain(swapchain_config);
+    std::set_terminate(alia::terminate);
 
-        if (!device.caps().cube_textures)
-            throw std::runtime_error("selected device does not support cube textures");
+    alia::window window(
+        {960, 640},
+        {.title = "ALIA normal-mapped cube reflections", .resizable = true});
+    auto device = alia::gfx_device::create(requested_backend(argc, argv));
+    alia::swapchain_config swapchain_config{.target = window};
+    swapchain_config.framebuffer.depth_bits = {24, alia::require};
+    auto swapchain = device.create_swapchain(swapchain_config);
 
-        auto environment_faces =
-            load_environment_faces("./resources/nightsky.jpg");
-        alia::cube_texture environment(
-            device,
-            std::span<const alia::bitmap, alia::cube_face_count>(environment_faces));
-        environment.set_sampler(alia::linear_clamp);
-        alia::texture normal_map(device, make_normal_map());
-        normal_map.set_sampler(alia::linear_wrap);
-        const sphere_mesh ball = make_sphere(48, 72);
+    if (!device.caps().cube_textures)
+        throw std::runtime_error("selected device does not support cube textures");
 
-        alia::shader_program sky_shader(device, "cube_reflection_sky", {
-            {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_sky_vertex_shader}, .pixel = {d3d9_sky_pixel_shader}},
-            {.backend = alia::gfx_backend::opengl, .vertex = {ogl_sky_vertex_shader}, .pixel = {ogl_sky_pixel_shader}},
-        });
-        auto sky_view_projection = sky_shader.allocate_constant<alia::transform>(
-            "u_sky_view_proj", alia::shader_type::vertex);
-        auto sky_sampler = sky_shader.allocate_sampler("u_sky", 0);
-        sky_sampler.set_texture(environment);
+    auto environment_faces =
+        load_environment_faces("./resources/nightsky.jpg");
+    alia::cube_texture environment(
+        device,
+        std::span<const alia::bitmap, alia::cube_face_count>(environment_faces));
+    environment.set_sampler(alia::linear_clamp);
+    alia::texture normal_map(device, make_normal_map());
+    normal_map.set_sampler(alia::linear_wrap);
+    const sphere_mesh ball = make_sphere(48, 72);
 
-        alia::shader_program ball_shader(device, "cube_reflection_ball", {
-            {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_ball_vertex_shader}, .pixel = {d3d9_ball_pixel_shader}},
-            {.backend = alia::gfx_backend::opengl, .vertex = {ogl_ball_vertex_shader}, .pixel = {ogl_ball_pixel_shader}},
-        });
-        auto world_constant = ball_shader.allocate_constant<alia::transform>(
-            "u_world", alia::shader_type::vertex);
-        auto view_projection_constant = ball_shader.allocate_constant<alia::transform>(
-            "u_view_proj", alia::shader_type::vertex);
-        auto camera_constant = ball_shader.allocate_constant<alia::vec3f>(
-            "u_camera_position", alia::shader_type::pixel);
-        auto light_constant = ball_shader.allocate_constant<alia::vec3f>(
-            "u_light_direction", alia::shader_type::pixel);
-        auto normal_sampler = ball_shader.allocate_sampler("u_normal_map", 0);
-        auto environment_sampler = ball_shader.allocate_sampler("u_environment", 1);
-        normal_sampler.set_texture(normal_map);
-        environment_sampler.set_texture(environment);
+    alia::shader_program sky_shader(device, "cube_reflection_sky", {
+        {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_sky_vertex_shader}, .pixel = {d3d9_sky_pixel_shader}},
+        {.backend = alia::gfx_backend::opengl, .vertex = {ogl_sky_vertex_shader}, .pixel = {ogl_sky_pixel_shader}},
+    });
+    auto sky_view_projection = sky_shader.allocate_constant<alia::transform>(
+        "u_sky_view_proj", alia::shader_type::vertex);
+    auto sky_sampler = sky_shader.allocate_sampler("u_sky", 0);
+    sky_sampler.set_texture(environment);
 
-        const std::array sky_vertices{
-            alia::vertex3d{{-1.0f, -1.0f, -1.0f}},
-            alia::vertex3d{{ 1.0f, -1.0f, -1.0f}},
-            alia::vertex3d{{ 1.0f,  1.0f, -1.0f}},
-            alia::vertex3d{{-1.0f,  1.0f, -1.0f}},
-            alia::vertex3d{{-1.0f, -1.0f,  1.0f}},
-            alia::vertex3d{{ 1.0f, -1.0f,  1.0f}},
-            alia::vertex3d{{ 1.0f,  1.0f,  1.0f}},
-            alia::vertex3d{{-1.0f,  1.0f,  1.0f}},
-        };
-        const std::array<std::uint32_t, 36> sky_indices{{
-            0, 1, 2, 0, 2, 3, 5, 4, 7, 5, 7, 6,
-            4, 0, 3, 4, 3, 7, 1, 5, 6, 1, 6, 2,
-            3, 2, 6, 3, 6, 7, 4, 5, 1, 4, 1, 0,
-        }};
+    alia::shader_program ball_shader(device, "cube_reflection_ball", {
+        {.backend = alia::gfx_backend::d3d9, .vertex = {d3d9_ball_vertex_shader}, .pixel = {d3d9_ball_pixel_shader}},
+        {.backend = alia::gfx_backend::opengl, .vertex = {ogl_ball_vertex_shader}, .pixel = {ogl_ball_pixel_shader}},
+    });
+    auto world_constant = ball_shader.allocate_constant<alia::transform>(
+        "u_world", alia::shader_type::vertex);
+    auto view_projection_constant = ball_shader.allocate_constant<alia::transform>(
+        "u_view_proj", alia::shader_type::vertex);
+    auto camera_constant = ball_shader.allocate_constant<alia::vec3f>(
+        "u_camera_position", alia::shader_type::pixel);
+    auto light_constant = ball_shader.allocate_constant<alia::vec3f>(
+        "u_light_direction", alia::shader_type::pixel);
+    auto normal_sampler = ball_shader.allocate_sampler("u_normal_map", 0);
+    auto environment_sampler = ball_shader.allocate_sampler("u_environment", 1);
+    normal_sampler.set_texture(normal_map);
+    environment_sampler.set_texture(environment);
 
-        alia::ttf_font font = alia::load_ttf_font("./resources/roboto.ttf", 17);
-        alia::hardware_glyph_buffer glyphs(device, font);
+    const std::array sky_vertices{
+        alia::vertex3d{{-1.0f, -1.0f, -1.0f}},
+        alia::vertex3d{{ 1.0f, -1.0f, -1.0f}},
+        alia::vertex3d{{ 1.0f,  1.0f, -1.0f}},
+        alia::vertex3d{{-1.0f,  1.0f, -1.0f}},
+        alia::vertex3d{{-1.0f, -1.0f,  1.0f}},
+        alia::vertex3d{{ 1.0f, -1.0f,  1.0f}},
+        alia::vertex3d{{ 1.0f,  1.0f,  1.0f}},
+        alia::vertex3d{{-1.0f,  1.0f,  1.0f}},
+    };
+    const std::array<std::uint32_t, 36> sky_indices{{
+        0, 1, 2, 0, 2, 3, 5, 4, 7, 5, 7, 6,
+        4, 0, 3, 4, 3, 7, 1, 5, 6, 1, 6, 2,
+        3, 2, 6, 3, 6, 7, 4, 5, 1, 4, 1, 0,
+    }};
 
-        alia::event_queue events;
-        events.register_source(&window.get_event_source());
-        bool running = true;
-        while (running) {
-            window.poll();
-            while (!events.empty()) {
-                const auto event = events.pop();
-                if (event.get_if<alia::window_close_event>())
-                    running = false;
-                else if (const auto *resize = event.get_if<alia::window_resize_event>())
-                    swapchain.on_resize(resize->new_size);
-                else if (const auto *key = event.get_if<alia::window_key_down_event>();
-                         key && key->key == alia::key::escape)
-                    running = false;
-            }
+    alia::ttf_font font = alia::load_ttf_font("./resources/roboto.ttf", 17);
+    alia::hardware_glyph_buffer glyphs(device, font);
 
-            const float time = static_cast<float>(alia::get_time());
-            const alia::vec3f camera_position{0.0f, 0.1f, -3.35f};
-            const auto view = alia::transform::look_at(
-                camera_position, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
-
-            auto frame = swapchain.begin_frame();
-            frame.clear(alia::color(0.015f, 0.02f, 0.035f, 1.0f), 1.0f);
-            const float aspect = frame.target_size().y > 0
-                ? static_cast<float>(frame.target_size().x) / frame.target_size().y
-                : 1.0f;
-            const auto projection =
-                device.perspective_vfov(55.0f, aspect, 0.05f, 30.0f);
-
-            {
-                auto scene = frame.save_state();
-                frame.set_projection(projection);
-                frame.set_blend(alia::no_blend);
-
-                auto sky_view = view;
-                sky_view.m[3][0] = 0.0f;
-                sky_view.m[3][1] = 0.0f;
-                sky_view.m[3][2] = 0.0f;
-                frame.set_view(sky_view);
-                sky_view_projection.set_value(frame.view() * frame.projection());
-                frame.set_shader(sky_shader);
-                frame.set_depth(alia::depth_test);
-                frame.draw_indexed<alia::vertex3d>(sky_vertices, sky_indices);
-
-                frame.set_view(view);
-                frame.set_world(
-                    alia::transform::rotate_y(time * 0.32f) *
-                    alia::transform::rotate_x(-0.18f));
-                world_constant.set_value(frame.world());
-                view_projection_constant.set_value(frame.view() * frame.projection());
-                camera_constant.set_value(camera_position);
-                light_constant.set_value({-0.45f, -0.8f, -0.35f});
-                frame.set_shader(ball_shader);
-                frame.set_depth(alia::depth_test_write);
-                frame.draw_indexed<ball_vertex>(
-                    std::span<const ball_vertex>(ball.vertices),
-                    std::span<const std::uint32_t>(ball.indices));
-            }
-
-            alia::draw_text({
-                .target = frame,
-                .glyphs = glyphs,
-                .text = "normal-mapped ball | one-tap cubemap reflection",
-                .texture_slot = 0,
-                .position = {16.0f, 16.0f},
-                .tint = alia::white
-            });
-            frame.present();
+    alia::event_queue events;
+    events.register_source(&window.get_event_source());
+    bool running = true;
+    while (running) {
+        window.poll();
+        while (!events.empty()) {
+            const auto event = events.pop();
+            if (event.get_if<alia::window_close_event>())
+                running = false;
+            else if (const auto *resize = event.get_if<alia::window_resize_event>())
+                swapchain.on_resize(resize->new_size);
+            else if (const auto *key = event.get_if<alia::window_key_down_event>();
+                     key && key->key == alia::key::escape)
+                running = false;
         }
-    } catch (const std::exception &error) {
-        std::cerr << "cube_reflection example failed: " << error.what() << '\n';
-        return 1;
+
+        const float time = static_cast<float>(alia::get_time());
+        const alia::vec3f camera_position{0.0f, 0.1f, -3.35f};
+        const auto view = alia::transform::look_at(
+            camera_position, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
+
+        auto frame = swapchain.begin_frame();
+        frame.clear(alia::color(0.015f, 0.02f, 0.035f, 1.0f), 1.0f);
+        const float aspect = frame.target_size().y > 0
+            ? static_cast<float>(frame.target_size().x) / frame.target_size().y
+            : 1.0f;
+        const auto projection =
+            device.perspective_vfov(55.0f, aspect, 0.05f, 30.0f);
+
+        {
+            auto scene = frame.save_state();
+            frame.set_projection(projection);
+            frame.set_blend(alia::no_blend);
+
+            auto sky_view = view;
+            sky_view.m[3][0] = 0.0f;
+            sky_view.m[3][1] = 0.0f;
+            sky_view.m[3][2] = 0.0f;
+            frame.set_view(sky_view);
+            sky_view_projection.set_value(frame.view() * frame.projection());
+            frame.set_shader(sky_shader);
+            frame.set_depth(alia::depth_test);
+            frame.draw_indexed<alia::vertex3d>(sky_vertices, sky_indices);
+
+            frame.set_view(view);
+            frame.set_world(
+                alia::transform::rotate_y(time * 0.32f) *
+                alia::transform::rotate_x(-0.18f));
+            world_constant.set_value(frame.world());
+            view_projection_constant.set_value(frame.view() * frame.projection());
+            camera_constant.set_value(camera_position);
+            light_constant.set_value({-0.45f, -0.8f, -0.35f});
+            frame.set_shader(ball_shader);
+            frame.set_depth(alia::depth_test_write);
+            frame.draw_indexed<ball_vertex>(
+                std::span<const ball_vertex>(ball.vertices),
+                std::span<const std::uint32_t>(ball.indices));
+        }
+
+        alia::draw_text({
+            .target = frame,
+            .glyphs = glyphs,
+            .text = "normal-mapped ball | one-tap cubemap reflection",
+            .texture_slot = 0,
+            .position = {16.0f, 16.0f},
+            .tint = alia::white
+        });
+        frame.present();
     }
     return 0;
 }

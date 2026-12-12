@@ -7,13 +7,13 @@
 #include "alia/gfx/gfx_device.hpp"
 #include "alia/gfx/texture.hpp"
 #include "alia/os/window.hpp"
+#include "alia/os/terminate.hpp"
 
 #include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <iostream>
 #include <stdexcept>
 #include <string_view>
 #include <thread>
@@ -66,53 +66,50 @@ alia::gfx_backend requested_backend(int argc, char **argv) {
 
 
 int main(int argc, char **argv) {
-    try {
-        alia::window win(
-            {800, 600},
-            {.title = "ALIA custom vertices", .resizable = true});
-        alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
-        auto swapchain = device.create_swapchain({.target = win});
+    std::set_terminate(alia::terminate);
 
-        alia::texture background(device, alia::load_image("./resources/bg.jpg"));
+    alia::window win(
+        {800, 600},
+        {.title = "ALIA custom vertices", .resizable = true});
+    alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
+    auto swapchain = device.create_swapchain({.target = win});
 
-        const std::array vertices{
-            my_vertex{.pos = {1.0f, 1.0f}, .uv = {0.0f, 0.0f}},
-            my_vertex{.pos = {2.0f, 2.0f}, .uv = {0.0f, 1.0f}, .col = alia::blue},
-            my_vertex{.pos = {3.0f, 1.0f}, .uv = {1.0f, 0.0f}},
-        };
+    alia::texture background(device, alia::load_image("./resources/bg.jpg"));
 
-        alia::event_queue events;
-        events.register_source(&win.get_event_source());
-        bool running = true;
-        auto next_frame = std::chrono::steady_clock::now();
-        while (running) {
-            win.poll();
-            while (!events.empty()) {
-                const auto event = events.pop();
-                if (event.get_if<alia::window_close_event>())
-                    running = false;
-                else if (const auto *resize = event.get_if<alia::window_resize_event>())
-                    swapchain.on_resize(resize->new_size);
-                else if (const auto *key = event.get_if<alia::window_key_down_event>();
-                         key && key->key == alia::key::escape)
-                    running = false;
-            }
+    const std::array vertices{
+        my_vertex{.pos = {1.0f, 1.0f}, .uv = {0.0f, 0.0f}},
+        my_vertex{.pos = {2.0f, 2.0f}, .uv = {0.0f, 1.0f}, .col = alia::blue},
+        my_vertex{.pos = {3.0f, 1.0f}, .uv = {1.0f, 0.0f}},
+    };
 
-            auto frame = swapchain.begin_frame();
-            frame.clear(alia::black);
-            frame.set_world(alia::transform::scale({100.0f, 100.0f}));
-            frame.set_texture(0, background, alia::linear_clamp);
-            frame.draw<my_vertex>(vertices);
-            frame.present();
-
-            // HYPOTHETICAL alia API: framerate_limiter{30_Hz}.wait().
-            next_frame += std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                std::chrono::duration<double>(1.0 / 30.0));
-            std::this_thread::sleep_until(next_frame);
+    alia::event_queue events;
+    events.register_source(&win.get_event_source());
+    bool running = true;
+    auto next_frame = std::chrono::steady_clock::now();
+    while (running) {
+        win.poll();
+        while (!events.empty()) {
+            const auto event = events.pop();
+            if (event.get_if<alia::window_close_event>())
+                running = false;
+            else if (const auto *resize = event.get_if<alia::window_resize_event>())
+                swapchain.on_resize(resize->new_size);
+            else if (const auto *key = event.get_if<alia::window_key_down_event>();
+                     key && key->key == alia::key::escape)
+                running = false;
         }
-    } catch (const std::exception &error) {
-        std::cerr << "vertices example failed: " << error.what() << '\n';
-        return 1;
+
+        auto frame = swapchain.begin_frame();
+        frame.clear(alia::black);
+        frame.set_world(alia::transform::scale({100.0f, 100.0f}));
+        frame.set_texture(0, background, alia::linear_clamp);
+        frame.draw<my_vertex>(vertices);
+        frame.present();
+
+        // HYPOTHETICAL alia API: framerate_limiter{30_Hz}.wait().
+        next_frame += std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(1.0 / 30.0));
+        std::this_thread::sleep_until(next_frame);
     }
     return 0;
 }

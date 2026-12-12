@@ -7,12 +7,12 @@
 #include "alia/gfx/texture.hpp"
 #include "alia/io/keyboard.hpp"
 #include "alia/os/window.hpp"
+#include "alia/os/terminate.hpp"
 
 #include <array>
 #include <cmath>
 #include <exception>
 #include <format>
-#include <iostream>
 #include <numbers>
 #include <stdexcept>
 #include <string_view>
@@ -33,91 +33,88 @@ alia::gfx_backend requested_backend(int argc, char **argv) {
 } // namespace
 
 int main(int argc, char **argv) {
-    try {
-        alia::window win(
-            {800, 600},
-            {.title = "ALIA 3D camera", .resizable = true});
-        alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
-        auto swapchain = device.create_swapchain({.target = win});
+    std::set_terminate(alia::terminate);
 
-        const std::array triangle{
-            alia::uv_vertex3d{{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f}},
-            alia::uv_vertex3d{{0.0f, 1.5f, 0.0f}, {0.0f, 1.0f}},
-            alia::uv_vertex3d{{1.5f, 0.0f, 1.5f}, {1.0f, 0.0f}},
-        };
-        alia::texture background(device, alia::load_image("./resources/bg.jpg"));
+    alia::window win(
+        {800, 600},
+        {.title = "ALIA 3D camera", .resizable = true});
+    alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
+    auto swapchain = device.create_swapchain({.target = win});
 
-        alia::ttf_font font = alia::load_ttf_font("./resources/roboto.ttf", 16);
-        alia::hardware_glyph_buffer glyphs(device, font);
+    const std::array triangle{
+        alia::uv_vertex3d{{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f}},
+        alia::uv_vertex3d{{0.0f, 1.5f, 0.0f}, {0.0f, 1.0f}},
+        alia::uv_vertex3d{{1.5f, 0.0f, 1.5f}, {1.0f, 0.0f}},
+    };
+    alia::texture background(device, alia::load_image("./resources/bg.jpg"));
 
-        alia::event_queue events;
-        events.register_source(&win.get_event_source());
-        float rotation_degrees = 0.0f;
-        alia::vec3f position{0.0f, 0.0f, -5.0f};
-        alia::vec3f forward{0.0f, 0.0f, 1.0f};
-        alia::frame_clock clock;
+    alia::ttf_font font = alia::load_ttf_font("./resources/roboto.ttf", 16);
+    alia::hardware_glyph_buffer glyphs(device, font);
 
-        bool running = true;
-        while (running) {
-            win.poll();
-            while (!events.empty()) {
-                const auto event = events.pop();
-                if (event.get_if<alia::window_close_event>()) {
+    alia::event_queue events;
+    events.register_source(&win.get_event_source());
+    float rotation_degrees = 0.0f;
+    alia::vec3f position{0.0f, 0.0f, -5.0f};
+    alia::vec3f forward{0.0f, 0.0f, 1.0f};
+    alia::frame_clock clock;
+
+    bool running = true;
+    while (running) {
+        win.poll();
+        while (!events.empty()) {
+            const auto event = events.pop();
+            if (event.get_if<alia::window_close_event>()) {
+                running = false;
+            } else if (const auto *resize = event.get_if<alia::window_resize_event>()) {
+                swapchain.on_resize(resize->new_size);
+            } else if (const auto *key = event.get_if<alia::window_key_down_event>()) {
+                if (key->key == alia::key::escape)
                     running = false;
-                } else if (const auto *resize = event.get_if<alia::window_resize_event>()) {
-                    swapchain.on_resize(resize->new_size);
-                } else if (const auto *key = event.get_if<alia::window_key_down_event>()) {
-                    if (key->key == alia::key::escape)
-                        running = false;
-                }
             }
-
-            const float dt = static_cast<float>(clock.tick().delta);
-            const alia::keyboard_state keyboard = alia::get_keyboard_state();
-            if (keyboard[alia::key::left])
-                rotation_degrees += dt * 100.0f;
-            if (keyboard[alia::key::right])
-                rotation_degrees -= dt * 100.0f;
-            if (keyboard[alia::key::up])
-                position += forward * (dt * 5.0f);
-            if (keyboard[alia::key::down])
-                position -= forward * (dt * 5.0f);
-
-            const float rotation_radians =
-                rotation_degrees * std::numbers::pi_v<float> / 180.0f;
-            forward = {std::sin(rotation_radians), 0.0f, std::cos(rotation_radians)};
-
-            auto frame = swapchain.begin_frame();
-            frame.clear(alia::color::from_rgba8(100, 190, 240));
-            {
-                auto scene = frame.save_state();
-                const float aspect = frame.target_size().y > 0
-                    ? static_cast<float>(frame.target_size().x) / frame.target_size().y
-                    : 1.0f;
-                frame.set_projection(device.perspective_vfov(78.0f, aspect, 0.01f, 100.0f));
-                frame.set_view(alia::transform::look_at(
-                    position, position + forward, {0.0f, 1.0f, 0.0f}));
-                frame.set_texture(0, background, alia::linear_clamp);
-                frame.draw<alia::uv_vertex3d>(triangle);
-            }
-
-            alia::draw_text({
-                .target = frame,
-                .glyphs = glyphs,
-                .text = std::format(
-                    "player pos = ({:.2f}, {:.2f}, {:.2f}), facing {:.2f} deg",
-                    position.x,
-                    position.y,
-                    position.z,
-                    rotation_degrees),
-                .texture_slot = 0,
-                .position = {10.0f, 10.0f}
-            });
-            frame.present();
         }
-    } catch (const std::exception &error) {
-        std::cerr << "3dcam example failed: " << error.what() << '\n';
-        return 1;
+
+        const float dt = static_cast<float>(clock.tick().delta);
+        const alia::keyboard_state keyboard = alia::get_keyboard_state();
+        if (keyboard[alia::key::left])
+            rotation_degrees += dt * 100.0f;
+        if (keyboard[alia::key::right])
+            rotation_degrees -= dt * 100.0f;
+        if (keyboard[alia::key::up])
+            position += forward * (dt * 5.0f);
+        if (keyboard[alia::key::down])
+            position -= forward * (dt * 5.0f);
+
+        const float rotation_radians =
+            rotation_degrees * std::numbers::pi_v<float> / 180.0f;
+        forward = {std::sin(rotation_radians), 0.0f, std::cos(rotation_radians)};
+
+        auto frame = swapchain.begin_frame();
+        frame.clear(alia::color::from_rgba8(100, 190, 240));
+        {
+            auto scene = frame.save_state();
+            const float aspect = frame.target_size().y > 0
+                ? static_cast<float>(frame.target_size().x) / frame.target_size().y
+                : 1.0f;
+            frame.set_projection(device.perspective_vfov(78.0f, aspect, 0.01f, 100.0f));
+            frame.set_view(alia::transform::look_at(
+                position, position + forward, {0.0f, 1.0f, 0.0f}));
+            frame.set_texture(0, background, alia::linear_clamp);
+            frame.draw<alia::uv_vertex3d>(triangle);
+        }
+
+        alia::draw_text({
+            .target = frame,
+            .glyphs = glyphs,
+            .text = std::format(
+                "player pos = ({:.2f}, {:.2f}, {:.2f}), facing {:.2f} deg",
+                position.x,
+                position.y,
+                position.z,
+                rotation_degrees),
+            .texture_slot = 0,
+            .position = {10.0f, 10.0f}
+        });
+        frame.present();
     }
     return 0;
 }

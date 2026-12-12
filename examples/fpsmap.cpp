@@ -10,6 +10,7 @@
 #include "alia/io/keyboard.hpp"
 #include "alia/io/mouse.hpp"
 #include "alia/os/window.hpp"
+#include "alia/os/terminate.hpp"
 
 #include <algorithm>
 #include <array>
@@ -18,7 +19,6 @@
 #include <cstdint>
 #include <exception>
 #include <format>
-#include <iostream>
 #include <numbers>
 #include <span>
 #include <stdexcept>
@@ -263,118 +263,115 @@ alia::gfx_backend requested_backend(int argc, char **argv) {
 } // namespace
 
 int main(int argc, char **argv) {
-    try {
-        alia::window win(
-            {1024, 768},
-            {.title = "ALIA terrain camera", .resizable = true});
-        alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
-        // NOTE (API feedback): swapchain depth format and low-level presentation
-        // flags are not configurable; the available vsync policy is disabled here.
-        auto swapchain = device.create_swapchain({
-            .target = win,
-            .vsync = alia::vsync_mode::disable,
-        });
+    std::set_terminate(alia::terminate);
 
-        alia::texture rock(device, alia::load_image("./resources/rock.jpg"));
-        rock.set_sampler(alia::linear_wrap);
-        const mesh terrain = create_terrain(128, 128, 96.0f, rock.size());
-        alia::vertex_buffer<textured_vertex3d> terrain_vertices(
-            device,
-            std::span<const textured_vertex3d>(
-                terrain.vertices.data(), terrain.vertices.size()),
-            alia::buffer_usage::static_mesh);
-        alia::index_buffer terrain_indices(
-            device,
-            std::span<const std::uint32_t>(
-                terrain.indices.data(), terrain.indices.size()),
-            alia::buffer_usage::static_mesh);
-        skybox sky(device);
+    alia::window win(
+        {1024, 768},
+        {.title = "ALIA terrain camera", .resizable = true});
+    alia::gfx_device device = alia::gfx_device::create(requested_backend(argc, argv));
+    // NOTE (API feedback): swapchain depth format and low-level presentation
+    // flags are not configurable; the available vsync policy is disabled here.
+    auto swapchain = device.create_swapchain({
+        .target = win,
+        .vsync = alia::vsync_mode::disable,
+    });
 
-        alia::ttf_font font = alia::load_ttf_font("./resources/roboto.ttf", 16);
-        alia::hardware_glyph_buffer glyphs(device, font);
+    alia::texture rock(device, alia::load_image("./resources/rock.jpg"));
+    rock.set_sampler(alia::linear_wrap);
+    const mesh terrain = create_terrain(128, 128, 96.0f, rock.size());
+    alia::vertex_buffer<textured_vertex3d> terrain_vertices(
+        device,
+        std::span<const textured_vertex3d>(
+            terrain.vertices.data(), terrain.vertices.size()),
+        alia::buffer_usage::static_mesh);
+    alia::index_buffer terrain_indices(
+        device,
+        std::span<const std::uint32_t>(
+            terrain.indices.data(), terrain.indices.size()),
+        alia::buffer_usage::static_mesh);
+    skybox sky(device);
 
-        alia::event_queue events;
-        events.register_source(&win.get_event_source());
-        camera player_camera;
-        if (!win.set_mouse_mode(alia::mouse_mode::relative))
-            throw std::runtime_error("relative mouse input is unavailable");
+    alia::ttf_font font = alia::load_ttf_font("./resources/roboto.ttf", 16);
+    alia::hardware_glyph_buffer glyphs(device, font);
 
-        alia::frame_clock clock;
-        alia::fps_counter fps(0.25);
-        constexpr alia::color clear_color = alia::black;
-        int displayed_fps = 0;
-        bool running = true;
-        while (running) {
-            win.poll();
-            while (!events.empty()) {
-                const auto event = events.pop();
-                if (event.get_if<alia::window_close_event>()) {
+    alia::event_queue events;
+    events.register_source(&win.get_event_source());
+    camera player_camera;
+    if (!win.set_mouse_mode(alia::mouse_mode::relative))
+        throw std::runtime_error("relative mouse input is unavailable");
+
+    alia::frame_clock clock;
+    alia::fps_counter fps(0.25);
+    constexpr alia::color clear_color = alia::black;
+    int displayed_fps = 0;
+    bool running = true;
+    while (running) {
+        win.poll();
+        while (!events.empty()) {
+            const auto event = events.pop();
+            if (event.get_if<alia::window_close_event>()) {
+                running = false;
+            } else if (const auto *resize = event.get_if<alia::window_resize_event>()) {
+                swapchain.on_resize(resize->new_size);
+            } else if (const auto *key = event.get_if<alia::window_key_down_event>()) {
+                if (key->key == alia::key::escape)
                     running = false;
-                } else if (const auto *resize = event.get_if<alia::window_resize_event>()) {
-                    swapchain.on_resize(resize->new_size);
-                } else if (const auto *key = event.get_if<alia::window_key_down_event>()) {
-                    if (key->key == alia::key::escape)
-                        running = false;
-                } else if (const auto *mouse = event.get_if<alia::mouse_relative_event>()) {
-                    if (win.active_mouse_mode() == alia::mouse_mode::relative) {
-                        player_camera.rotate_degrees({
-                            -static_cast<float>(mouse->delta.y) * 0.022f * 4.0f,
-                            static_cast<float>(mouse->delta.x) * 0.022f * 4.0f,
-                        });
-                    }
+            } else if (const auto *mouse = event.get_if<alia::mouse_relative_event>()) {
+                if (win.active_mouse_mode() == alia::mouse_mode::relative) {
+                    player_camera.rotate_degrees({
+                        -static_cast<float>(mouse->delta.y) * 0.022f * 4.0f,
+                        static_cast<float>(mouse->delta.x) * 0.022f * 4.0f,
+                    });
                 }
             }
-
-            const float dt = static_cast<float>(clock.tick().delta);
-            const float movement = dt * 30.0f;
-            const alia::keyboard_state keyboard = alia::get_keyboard_state();
-            if (keyboard[alia::key::W])
-                player_camera.pos += player_camera.forward() * movement;
-            if (keyboard[alia::key::S])
-                player_camera.pos -= player_camera.forward() * movement;
-            if (keyboard[alia::key::A])
-                player_camera.pos -= player_camera.right() * movement;
-            if (keyboard[alia::key::D])
-                player_camera.pos += player_camera.right() * movement;
-
-            auto frame = swapchain.begin_frame();
-            frame.clear(clear_color, 1.0f);
-            {
-                auto scene = frame.save_state();
-                const float aspect = frame.target_size().y > 0
-                    ? static_cast<float>(frame.target_size().x) / frame.target_size().y
-                    : 1.0f;
-                frame.set_projection(device.perspective_vfov(78.0f, aspect, 0.01f, 10000.0f));
-                frame.set_view(alia::transform::look_at(
-                    {0.0f, 0.0f, 0.0f},
-                    player_camera.forward(),
-                    camera::up));
-                sky.render(frame);
-
-                frame.set_view(player_camera.view());
-                frame.set_depth(alia::depth_test_write);
-                if (device.caps().fog)
-                    frame.set_fog({
-                        .mode = alia::fog_mode::linear, .col = clear_color,
-                        .start = 45.0f, .end = 140.0f});
-                frame.set_texture(0, rock, alia::linear_wrap);
-                frame.draw_indexed(terrain_vertices, terrain_indices);
-            }
-
-            alia::draw_text({
-                .target = frame,
-                .glyphs = glyphs,
-                .text = std::format("{} fps", displayed_fps),
-                .texture_slot = 0,
-                .position = {15.0f, 15.0f}
-            });
-            frame.present();
-            if (fps.count_frame())
-                displayed_fps = static_cast<int>(fps.interval().fps() + 0.5);
         }
-    } catch (const std::exception &error) {
-        std::cerr << "fpsmap example failed: " << error.what() << '\n';
-        return 1;
+
+        const float dt = static_cast<float>(clock.tick().delta);
+        const float movement = dt * 30.0f;
+        const alia::keyboard_state keyboard = alia::get_keyboard_state();
+        if (keyboard[alia::key::W])
+            player_camera.pos += player_camera.forward() * movement;
+        if (keyboard[alia::key::S])
+            player_camera.pos -= player_camera.forward() * movement;
+        if (keyboard[alia::key::A])
+            player_camera.pos -= player_camera.right() * movement;
+        if (keyboard[alia::key::D])
+            player_camera.pos += player_camera.right() * movement;
+
+        auto frame = swapchain.begin_frame();
+        frame.clear(clear_color, 1.0f);
+        {
+            auto scene = frame.save_state();
+            const float aspect = frame.target_size().y > 0
+                ? static_cast<float>(frame.target_size().x) / frame.target_size().y
+                : 1.0f;
+            frame.set_projection(device.perspective_vfov(78.0f, aspect, 0.01f, 10000.0f));
+            frame.set_view(alia::transform::look_at(
+                {0.0f, 0.0f, 0.0f},
+                player_camera.forward(),
+                camera::up));
+            sky.render(frame);
+
+            frame.set_view(player_camera.view());
+            frame.set_depth(alia::depth_test_write);
+            if (device.caps().fog)
+                frame.set_fog({
+                    .mode = alia::fog_mode::linear, .col = clear_color,
+                    .start = 45.0f, .end = 140.0f});
+            frame.set_texture(0, rock, alia::linear_wrap);
+            frame.draw_indexed(terrain_vertices, terrain_indices);
+        }
+
+        alia::draw_text({
+            .target = frame,
+            .glyphs = glyphs,
+            .text = std::format("{} fps", displayed_fps),
+            .texture_slot = 0,
+            .position = {15.0f, 15.0f}
+        });
+        frame.present();
+        if (fps.count_frame())
+            displayed_fps = static_cast<int>(fps.interval().fps() + 0.5);
     }
     return 0;
 }
