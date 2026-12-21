@@ -1,6 +1,8 @@
 #include "audio_stream.hpp"
 #include "sample_conversions.hpp"
 #include <atomic>
+#include <cstring>
+#include <new>
 #include <vector>
 
 namespace alia::detail {
@@ -19,13 +21,26 @@ namespace alia::detail {
         return result;
     }
 
+    // The widest supported point format is eight bytes.
+    constexpr auto scratch_alignment = std::align_val_t{8};
+
+    struct stream_scratch_deleter {
+        void operator()(std::byte *ptr) const noexcept {
+            ::operator delete[](ptr, scratch_alignment);
+        }
+    };
+
+    static bool is_aligned(const std::byte *frames, sample_frame_format format) noexcept {
+        return reinterpret_cast<std::uintptr_t>(frames) % format.point.bytes == 0;
+    }
+
     struct stream_runtime {
         const audio_backend_interface *backend = nullptr;
         audio_stream_handle *handle = nullptr;
         audio_stream_properties user_properties{}, device_properties{};
         any_output_stream::callback_type render;
         any_input_stream::callback_type capture;
-        std::unique_ptr<std::byte[]> scratch;
+        std::unique_ptr<std::byte[], stream_scratch_deleter> scratch;
         audio_conversion_fn convert = nullptr;
         std::atomic<bool> callback_failed{false};
 
@@ -47,19 +62,15 @@ namespace alia::detail {
                 return;
             }
             try {
-                auto *target = self.convert ? self.scratch.get() : frames;
-                silence_audio_bytes(target, count, self.user_properties.format.frame);
-                self.render(
-                    {self.user_properties.format.frame,
-                     self.user_properties.format.sample_rate,
-                     static_cast<std::size_t>(count),
-                     target},
-                    info
-                );
+                const auto format = self.user_properties.format;
+                auto *target = self.convert || !is_aligned(frames, format.frame) ? self.scratch.get() : frames;
+                silence_audio_bytes(target, count, format.frame);
+                any_audio_clip_view view{format.frame, format.sample_rate, static_cast<std::size_t>(count), target};
+                self.render(view, info);
                 if (self.convert)
-                    self.convert(
-                        frames, target, count, device_format.channels, self.user_properties.format.frame.channels
-                    );
+                    self.convert(frames, target, count, device_format.channels, format.frame.channels);
+                else if (target != frames && count)
+                    std::memcpy(frames, target, view.bytes().size());
             } catch (...) {
                 silence_audio_bytes(frames, count, device_format);
                 self.callback_failed.store(true, std::memory_order_release);
@@ -76,23 +87,24 @@ namespace alia::detail {
                 return;
             }
             try {
+                const auto format = self.user_properties.format;
                 const std::byte *source = frames;
                 if (self.convert) {
                     self.convert(
                         self.scratch.get(),
                         frames,
                         count,
-                        self.user_properties.format.frame.channels,
+                        format.frame.channels,
                         self.device_properties.format.frame.channels
                     );
                     source = self.scratch.get();
+                } else if (!is_aligned(frames, format.frame)) {
+                    if (count)
+                        std::memcpy(self.scratch.get(), frames, audio_byte_count(format.frame, count));
+                    source = self.scratch.get();
                 }
                 self.capture(
-                    {self.user_properties.format.frame,
-                     self.user_properties.format.sample_rate,
-                     static_cast<std::size_t>(count),
-                     source},
-                    info
+                    {format.frame, format.sample_rate, static_cast<std::size_t>(count), source}, info
                 );
             } catch (...) {
                 self.callback_failed.store(true, std::memory_order_release);
@@ -107,7 +119,7 @@ namespace alia::detail {
     ) {
         if (!context)
             throw std::invalid_argument("audio context is not valid");
-        (void)requested.bytes_per_frame();
+        validate_erased_audio_format(requested);
         if (config.sample_rate < 0 || config.period_frames < 0)
             throw std::invalid_argument("invalid audio stream configuration");
         constexpr bool output = std::same_as<Config, output_stream_config>;
@@ -152,9 +164,10 @@ namespace alia::detail {
             runtime->device_properties = runtime->user_properties = props;
             runtime->user_properties.format.frame = requested;
             runtime->convert = convert;
-            if (convert)
-                runtime->scratch =
-                    std::make_unique<std::byte[]>(audio_byte_count(requested, props.max_callback_frames));
+            if (convert || requested.point.bytes > 1) {
+                const auto size = audio_byte_count(requested, props.max_callback_frames);
+                runtime->scratch.reset(static_cast<std::byte *>(::operator new[](size, scratch_alignment)));
+            }
             return true;
         };
         if (try_open(requested, nullptr))

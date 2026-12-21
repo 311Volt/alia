@@ -54,19 +54,19 @@ namespace alia {
         if (channels_ > (std::numeric_limits<std::size_t>::max)() / sizeof(float) / buffer_frames)
             throw std::length_error("resampler window is too large");
         buf_ = std::make_unique<float[]>(buffer_frames * channels_);
-        do_reset();
+        reset();
     }
 
     hermite_resampler::hermite_resampler(hermite_resampler &&) noexcept = default;
     hermite_resampler &hermite_resampler::operator=(hermite_resampler &&) noexcept = default;
 
-    void hermite_resampler::do_reset() noexcept {
+    void hermite_resampler::reset() noexcept {
         std::fill_n(buf_.get(), 2 * channels_, 0.0f);
         held_ = pos_ = 2;
         frac_ = skip_ = 0;
     }
 
-    std::size_t hermite_resampler::do_input_frames_for_output(std::size_t n) const {
+    std::size_t hermite_resampler::input_frames_for_output(std::size_t n) const {
         if (!n)
             return 0;
         const auto phase = add_frames(frac_, multiply_frames(n - 1, numerator_));
@@ -74,7 +74,7 @@ namespace alia {
         return frame_count(add_frames(skip_, end > held_ ? end - held_ : 0));
     }
 
-    std::size_t hermite_resampler::do_output_frames_for_input(std::size_t m) const {
+    std::size_t hermite_resampler::output_frames_for_input(std::size_t m) const {
         const auto available = add_frames(held_, m > skip_ ? m - skip_ : 0);
         const auto first_end = add_frames(pos_, 4);
         if (available < first_end)
@@ -110,7 +110,7 @@ namespace alia {
                 break;
 
             const auto copied = (std::min)({
-                do_input_frames_for_output(out_frames - progress.produced),
+                input_frames_for_output(out_frames - progress.produced),
                 in_frames - progress.consumed,
                 buffer_frames - held_
             });

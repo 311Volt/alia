@@ -3,7 +3,6 @@
 
 #include "audio_clip.hpp"
 #include <cmath>
-#include <cstring>
 #include <functional>
 
 namespace alia {
@@ -83,25 +82,38 @@ namespace alia {
             dst[i] = std::invoke(convert, src[i]);
     }
 
+    namespace detail {
+        constexpr bool can_map_audio_channels(std::size_t dst, std::size_t src) noexcept {
+            return dst == src || dst == 1 || src == 1;
+        }
+
+        template <sample_point D, class Read, class Write>
+        void map_audio_channels(std::size_t dst, std::size_t src, Read read, Write write) noexcept {
+            if (dst == 1 && src != 1) {
+                double sum = 0;
+                for (std::size_t c = 0; c < src; ++c)
+                    sum += convert_sample_point<double>(read(c));
+                write(0, convert_sample_point<D>(sum / src));
+            } else {
+                for (std::size_t c = 0; c < dst; ++c)
+                    write(c, convert_sample_point<D>(read(src == 1 ? 0 : c)));
+            }
+        }
+    } // namespace detail
+
     template <sample_frame D, sample_frame S>
         requires(!std::is_const_v<D>)
     void converting_copy(audio_clip_view<D> dst, audio_clip_view<S> src) {
         constexpr auto dc = channel_count_v<D>, sc = channel_count_v<S>;
-        if constexpr (dc != sc && dc != 1 && sc != 1)
+        if constexpr (!detail::can_map_audio_channels(dc, sc))
             throw std::invalid_argument("unsupported audio channel mapping");
         else
             converting_copy(dst, src, [](const auto &frame) {
                 const auto in = std::bit_cast<std::array<sample_point_t<S>, sc>>(frame);
                 std::array<sample_point_t<D>, dc> out;
-                if constexpr (dc == 1 && sc != 1) {
-                    double sum = 0;
-                    for (auto point : in)
-                        sum += convert_sample_point<double>(point);
-                    out[0] = convert_sample_point<sample_point_t<D>>(sum / sc);
-                } else {
-                    for (std::size_t c = 0; c < dc; ++c)
-                        out[c] = convert_sample_point<sample_point_t<D>>(in[sc == 1 ? 0 : c]);
-                }
+                detail::map_audio_channels<sample_point_t<D>>(
+                    dc, sc, [&](std::size_t c) { return in[c]; }, [&](std::size_t c, auto point) { out[c] = point; }
+                );
                 return std::bit_cast<D>(out);
             });
     }
@@ -113,7 +125,7 @@ namespace alia {
     namespace detail {
         using audio_conversion_fn = void (*)(std::byte *, const std::byte *, std::size_t, int, int) noexcept;
         audio_conversion_fn select_audio_conversion(sample_frame_format dst, sample_frame_format src);
-        /// Validates runtime encoding support and writes offset-binary silence.
+        /// Validates the frame stride and runtime point encoding.
         void validate_erased_audio_format(sample_frame_format);
         void silence_audio_bytes(std::byte *, std::size_t frame_count, sample_frame_format) noexcept;
     } // namespace detail

@@ -126,6 +126,19 @@ namespace alia {
         sample_point_format_of_v<sample_point_t<F>>, static_cast<int>(channel_count_v<F>)
     };
 
+    namespace detail {
+        constexpr bool supports_erased_audio_point(sample_point_format format) noexcept {
+            switch (format.encoding) {
+            case sample_encoding::unsigned_int:
+            case sample_encoding::signed_int:
+                return format.bytes == 1 || format.bytes == 2 || format.bytes == 4;
+            case sample_encoding::floating_point:
+                return format.bytes == 4 || format.bytes == 8;
+            }
+            return false;
+        }
+    } // namespace detail
+
     struct audio_stream_format {
         sample_frame_format frame{};
         int sample_rate = 0;

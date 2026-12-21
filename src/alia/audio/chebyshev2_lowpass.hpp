@@ -42,13 +42,11 @@ namespace alia {
         chebyshev2_lowpass &operator=(chebyshev2_lowpass &&) noexcept;
 
         [[nodiscard]] int order() const noexcept;
+        void reset() noexcept override;
 
     private:
         audio_effect_progress
         do_process(const float *in, std::size_t in_frames, float *out, std::size_t out_frames) override;
-        void do_reset() noexcept override;
-        std::size_t do_input_frames_for_output(std::size_t) const override;
-        std::size_t do_output_frames_for_input(std::size_t) const override;
         void filter(const float *in, float *out, std::size_t frames) noexcept;
         void flush_state() noexcept;
 

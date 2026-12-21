@@ -11,8 +11,9 @@ namespace alia {
         std::optional<audio_output_device> device;
         int sample_rate = 0;       // Zero chooses the endpoint's preferred rate. Streams never resample.
         int period_frames = 0;     // Hint; properties() reports the actual period.
-        // Fallback tries the requested channel count, then mono (or multiple
-        // channels for mono requests). Set true to require the exact format.
+        // Fallback tries other point formats at the requested channel count,
+        // then mono. For a mono request the alternate count is the greater of
+        // two and the endpoint's preferred count. Set true to require an exact match.
         bool exact_format = false;
     };
 
@@ -20,11 +21,16 @@ namespace alia {
         std::optional<audio_input_device> device;
         int sample_rate = 0;
         int period_frames = 0;
-        bool exact_format = false;
+        bool exact_format = false; // Same fallback as output_stream_config.
     };
 
     namespace detail {
         struct stream_runtime;
+
+        template <class F>
+        concept stream_sample_frame = sample_frame<F> && !std::is_const_v<F> && !std::is_volatile_v<F> &&
+                                      supports_erased_audio_point(sample_point_format_of_v<sample_point_t<F>>) &&
+                                      alignof(F) <= sizeof(sample_point_t<F>);
     } // namespace detail
 
     /// A stopped, move-only output stream. The context must outlive it. Callback
@@ -33,6 +39,8 @@ namespace alia {
     /// synchronization; state()/position_frames() may be read while running.
     /// Device loss or a throwing callback latches failed and silences output;
     /// the stream is never rerouted to another endpoint.
+    /// Callback buffers are aligned to the point width. Stream construction
+    /// accepts u8, s8, u16, s16, u32, s32, f32 and f64 point formats.
     class any_output_stream {
     public:
         using callback_type = std::move_only_function<void(any_audio_clip_view, const audio_callback_info &)>;
@@ -89,8 +97,9 @@ namespace alia {
 
     /// Typed L2 wrapper. The callback accepts span<F>, optionally followed by
     /// audio_callback_info. Partially written output is initialized to silence.
-    template <sample_frame F>
-        requires(!std::is_const_v<F>)
+    /// Frames use one of the stream point formats and may be aligned to at most
+    /// one point's byte width.
+    template <detail::stream_sample_frame F>
     class output_stream : public any_output_stream {
     public:
         output_stream() = default;
@@ -112,8 +121,8 @@ namespace alia {
         }
     };
 
-    template <sample_frame F>
-        requires(!std::is_const_v<F>)
+    /// Typed capture counterpart with the same format and alignment limits.
+    template <detail::stream_sample_frame F>
     class input_stream : public any_input_stream {
     public:
         input_stream() = default;

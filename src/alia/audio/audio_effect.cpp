@@ -59,20 +59,8 @@ namespace alia {
         if (in_bytes && out_bytes &&
             (in_address <= out_address ? out_address - in_address < in_bytes : in_address - out_address < out_bytes))
             throw std::invalid_argument("audio effect input and output storage overlap");
-        if (!out_frames || (!in_frames && !do_output_frames_for_input(0)))
+        if (!out_frames || (!in_frames && !output_frames_for_input(0)))
             return {};
         return do_process(in, in_frames, out, out_frames);
-    }
-
-    void audio_effect::reset() noexcept {
-        do_reset();
-    }
-
-    std::size_t audio_effect::input_frames_for_output(std::size_t n) const {
-        return do_input_frames_for_output(n);
-    }
-
-    std::size_t audio_effect::output_frames_for_input(std::size_t m) const {
-        return do_output_frames_for_input(m);
     }
 } // namespace alia

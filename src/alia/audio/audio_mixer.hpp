@@ -7,7 +7,7 @@ namespace alia {
     struct audio_mixer_config {
         std::optional<audio_output_device> device;
         int sample_rate = 0; // Zero chooses the endpoint's preferred rate.
-        int channels = 2; // The output stream can fall back to another point format or mono.
+        int channels = 2; // Mixer bus channels. Stream fallback changes point formats or maps to/from mono.
         int period_frames = 0;
         float gain = 1.0f; // Must be finite; negative gain inverts polarity.
         std::size_t max_players = 32;

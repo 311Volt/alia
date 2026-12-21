@@ -3,19 +3,15 @@
 
 #include "sample.hpp"
 #include <algorithm>
-#include <compare>
-#include <iterator>
-#include <memory>
-#include <ranges>
+#include <array>
 #include <span>
 #include <utility>
 #include <vector>
 
 namespace alia {
     /// Move-only, fixed-capacity FIFO, without synchronization. Only construction and
-    /// reserve() allocate. Spans/iterators are invalidated by reserve or moves;
-    /// queue mutation invalidates logical iterators. External spans must not
-    /// alias this buffer when passed to push/pop.
+    /// reserve() allocate. Reserve and moves invalidate spans. External spans
+    /// must not alias this buffer when passed to push/pop.
     template <sample_frame F>
         requires(!std::is_const_v<F>)
     class ring_buffer {
@@ -161,131 +157,9 @@ namespace alia {
             return self[self.size_ - 1];
         }
 
-        template <bool Const>
-        class iterator_impl {
-            using owner_type = std::conditional_t<Const, const ring_buffer, ring_buffer>;
-            owner_type *owner_ = nullptr;
-            std::ptrdiff_t index_ = 0;
-            template <bool>
-            friend class iterator_impl;
-
-        public:
-            using value_type = F;
-            using difference_type = std::ptrdiff_t;
-            using reference = std::conditional_t<Const, const F &, F &>;
-            using pointer = std::conditional_t<Const, const F *, F *>;
-            using iterator_category = std::random_access_iterator_tag;
-            using iterator_concept = std::random_access_iterator_tag;
-            iterator_impl() = default;
-
-            iterator_impl(owner_type *owner, difference_type index) : owner_(owner), index_(index) {
-            }
-
-            template <bool C>
-                requires(Const && !C)
-            iterator_impl(const iterator_impl<C> &other) : owner_(other.owner_), index_(other.index_) {
-            }
-
-            reference operator*() const {
-                return (*owner_)[static_cast<std::size_t>(index_)];
-            }
-
-            pointer operator->() const {
-                return std::addressof(**this);
-            }
-
-            reference operator[](difference_type n) const {
-                return *(*this + n);
-            }
-
-            iterator_impl &operator++() {
-                ++index_;
-                return *this;
-            }
-
-            iterator_impl operator++(int) {
-                auto copy = *this;
-                ++*this;
-                return copy;
-            }
-
-            iterator_impl &operator--() {
-                --index_;
-                return *this;
-            }
-
-            iterator_impl operator--(int) {
-                auto copy = *this;
-                --*this;
-                return copy;
-            }
-
-            iterator_impl &operator+=(difference_type n) {
-                index_ += n;
-                return *this;
-            }
-
-            iterator_impl &operator-=(difference_type n) {
-                index_ -= n;
-                return *this;
-            }
-
-            friend iterator_impl operator+(iterator_impl it, difference_type n) {
-                return it += n;
-            }
-
-            friend iterator_impl operator+(difference_type n, iterator_impl it) {
-                return it += n;
-            }
-
-            friend iterator_impl operator-(iterator_impl it, difference_type n) {
-                return it -= n;
-            }
-
-            friend difference_type operator-(iterator_impl a, iterator_impl b) {
-                return a.index_ - b.index_;
-            }
-
-            bool operator==(const iterator_impl &) const = default;
-
-            auto operator<=>(const iterator_impl &other) const {
-                return index_ <=> other.index_;
-            }
-        };
-
-        using iterator = iterator_impl<false>;
-        using const_iterator = iterator_impl<true>;
-
-        iterator begin() noexcept {
-            return {this, 0};
-        }
-
-        iterator end() noexcept {
-            return {this, static_cast<std::ptrdiff_t>(size_)};
-        }
-
-        const_iterator begin() const noexcept {
-            return {this, 0};
-        }
-
-        const_iterator end() const noexcept {
-            return {this, static_cast<std::ptrdiff_t>(size_)};
-        }
-
-        const_iterator cbegin() const noexcept {
-            return begin();
-        }
-
-        const_iterator cend() const noexcept {
-            return end();
-        }
-
     private:
         std::vector<F> storage_;
         std::size_t head_ = 0, size_ = 0;
     };
-
-    static_assert(std::ranges::random_access_range<ring_buffer<float>>);
-    static_assert(std::ranges::random_access_range<const ring_buffer<float>>);
 } // namespace alia
 #endif

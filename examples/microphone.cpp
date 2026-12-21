@@ -11,8 +11,8 @@
 #include <cmath>
 #include <exception>
 #include <format>
-#include <mutex>
 #include <thread>
+#include <vector>
 
 int main() {
     std::set_terminate(alia::terminate);
@@ -26,21 +26,21 @@ int main() {
     auto font = alia::load_ttf_font("./resources/roboto.ttf", 16);
     alia::hardware_glyph_buffer glyphs(graphics, font);
     alia::immediate_primitive_renderer renderer;
-    alia::ring_buffer<alia::vec2f> frames{32768};
-    std::mutex buffer_mutex;
+    constexpr std::size_t capacity = 32768;
+    std::vector<alia::vec2f> frames(capacity);
+    std::atomic<std::size_t> read_index{0}, write_index{0};
     std::atomic<float> left_peak{0}, right_peak{0}, gain{0.5f};
-    // Best-effort monitoring: neither callback waits for the other thread.
-    // A busy buffer drops capture frames or leaves output silent.
+    static_assert(std::atomic<std::size_t>::is_always_lock_free && std::atomic<float>::is_always_lock_free);
+    // Capture publishes writes and playback publishes reads. A full buffer
+    // drops new capture frames and an empty buffer leaves output silent.
     alia::output_stream<alia::vec2f> monitor(audio, {}, [&](std::span<alia::vec2f> output) {
-        std::size_t count = 0;
-        {
-            std::unique_lock lock(buffer_mutex, std::try_to_lock);
-            if (lock.owns_lock())
-                count = frames.pop(output);
-        }
+        const auto read = read_index.load(std::memory_order_relaxed);
+        const auto written = write_index.load(std::memory_order_acquire);
+        const auto count = (std::min)(output.size(), written - read);
         const float level = gain.load(std::memory_order_relaxed);
-        for (auto &frame : output.first(count))
-            frame *= level;
+        for (std::size_t i = 0; i < count; ++i)
+            output[i] = frames[(read + i) % capacity] * level;
+        read_index.store(read + count, std::memory_order_release);
     });
     alia::input_stream<alia::vec2f> microphone(
         audio,
@@ -53,9 +53,12 @@ int main() {
             }
             left_peak.store(left, std::memory_order_relaxed);
             right_peak.store(right, std::memory_order_relaxed);
-            std::unique_lock lock(buffer_mutex, std::try_to_lock);
-            if (lock.owns_lock())
-                frames.push(input);
+            const auto written = write_index.load(std::memory_order_relaxed);
+            const auto read = read_index.load(std::memory_order_acquire);
+            const auto count = (std::min)(input.size(), capacity - (written - read));
+            for (std::size_t i = 0; i < count; ++i)
+                frames[(written + i) % capacity] = input[i];
+            write_index.store(written + count, std::memory_order_release);
         }
     );
     microphone.start();

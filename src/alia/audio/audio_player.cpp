@@ -91,7 +91,8 @@ namespace alia::detail {
         const_audio_clip_view clip;
         audio_conversion_fn convert = nullptr;
         std::atomic<float> volume;
-        std::atomic<float> balance;
+        std::atomic<float> balance{0};
+        bool stereo_voice = false;
         std::atomic<play_mode> repeat;
         // The generation prevents a finishing callback from overwriting a
         // concurrent clip restart/seek. Only callbacks publish ended_bit.
@@ -106,21 +107,19 @@ namespace alia::detail {
         std::unique_ptr<any_output_stream> stream;
         std::unique_ptr<mixer_voice> voice;
 
-        player_runtime(
-            audio_context *context, audio_mixer *mixer, audio_reader source, const audio_player_config &config
-        )
-            : player_runtime(source.format(), mixer, config) {
-            decoder = std::make_unique<reader_playback>(*this, std::move(source), config.buffer_frames);
-            connect_output(context, mixer, config);
+        template <class Output, class Config>
+        player_runtime(Output &output, audio_reader source, const Config &config, std::size_t buffer_frames)
+            : player_runtime(source.format(), config.gain, config.mode) {
+            decoder = std::make_unique<reader_playback>(*this, std::move(source), buffer_frames);
+            connect_output(output, config);
             decoder->start_worker();
         }
 
-        player_runtime(
-            audio_context *context, audio_mixer *mixer, const_audio_clip_view view, const audio_player_config &config
-        )
-            : player_runtime({view.format(), view.sample_rate()}, mixer, config) {
+        template <class Output, class Config>
+        player_runtime(Output &output, const_audio_clip_view view, const Config &config)
+            : player_runtime({view.format(), view.sample_rate()}, config.gain, config.mode) {
             clip = view;
-            connect_output(context, mixer, config);
+            connect_output(output, config);
         }
 
         std::optional<std::size_t> frame_count() const {
@@ -265,42 +264,44 @@ namespace alia::detail {
             }
         }
     private:
-        player_runtime(audio_stream_format format, audio_mixer *mixer, const audio_player_config &config)
-            : source_format(format), volume(config.gain), balance(config.pan), repeat(config.mode) {
+        player_runtime(audio_stream_format format, float gain, play_mode mode)
+            : source_format(format), volume(gain), repeat(mode) {
             validate_erased_audio_format(source_format.frame);
-            validate_gain(config.gain);
-            validate_pan(config.pan);
-            validate_mode(config.mode);
-            if (source_format.sample_rate <= 0 || config.sample_rate < 0 || config.period_frames < 0)
-                throw std::invalid_argument("invalid audio player rate or period");
-            if (mixer && (config.device || config.sample_rate != 0 || config.period_frames != 0))
-                throw std::invalid_argument("mixer-attached players require default device, rate and period");
-            if (!mixer && config.sample_rate && config.sample_rate != source_format.sample_rate) {
-                throw std::invalid_argument(
-                    "standalone audio player sample rate must equal the source rate; attach to a mixer to resample"
-                );
-            }
+            validate_gain(gain);
+            validate_mode(mode);
+            if (source_format.sample_rate <= 0)
+                throw std::invalid_argument("audio player source rate must be positive");
             const sample_frame_format output_format{sample_point_formats::f32, source_format.frame.channels};
             if (output_format != source_format.frame)
                 convert = select_audio_conversion(output_format, source_format.frame);
         }
 
-        void connect_output(audio_context *context, audio_mixer *mixer, const audio_player_config &config) {
+        void connect_output(audio_mixer &mixer, const audio_player_config &config) {
+            auto &output = audio_mixer_access::get(mixer);
+            validate_pan(config.pan);
+            stereo_voice = mixer.channels() == 2;
+            if (!stereo_voice && config.pan != 0)
+                throw std::invalid_argument("audio player pan requires a stereo mixer");
+            balance.store(config.pan, std::memory_order_relaxed);
             const sample_frame_format output_format{sample_point_formats::f32, source_format.frame.channels};
-            if (mixer) {
-                voice = std::make_unique<mixer_voice>(
-                    audio_mixer_access::get(*mixer), *this,
-                    audio_stream_format{output_format, source_format.sample_rate}, config.pan
-                );
-            } else {
-                stream = std::make_unique<any_output_stream>(
-                    *context, output_format,
-                    output_stream_config{config.device, source_format.sample_rate, config.period_frames, false},
-                    [this](any_audio_clip_view output, const audio_callback_info &) noexcept {
-                        render_block(output.bytes().data(), output.frame_count());
-                    }
-                );
-            }
+            voice = std::make_unique<mixer_voice>(
+                output, *this, audio_stream_format{output_format, source_format.sample_rate}, config.pan
+            );
+        }
+
+        void connect_output(audio_context &context, const audio_player_output_config &config) {
+            const sample_frame_format output_format{sample_point_formats::f32, source_format.frame.channels};
+            stream = std::make_unique<any_output_stream>(
+                context, output_format,
+                output_stream_config{
+                    .device = config.device,
+                    .sample_rate = source_format.sample_rate,
+                    .period_frames = config.period_frames
+                },
+                [this](any_audio_clip_view output, const audio_callback_info &) noexcept {
+                    render_block(output.bytes().data(), output.frame_count());
+                }
+            );
         }
     };
 
@@ -522,24 +523,26 @@ namespace alia {
 
     audio_player::audio_player() = default;
 
-    audio_player::audio_player(audio_context &context, audio_reader source, const audio_player_config &config)
-        : runtime_(std::make_unique<detail::player_runtime>(
-              &context, nullptr, std::move(source), config
-          )) {
+    audio_player::audio_player(
+        audio_context &context, audio_reader source, const audio_player_output_config &config, std::size_t buffer_frames
+    )
+        : runtime_(std::make_unique<detail::player_runtime>(context, std::move(source), config, buffer_frames)) {
     }
 
-    audio_player::audio_player(audio_context &context, const_audio_clip_view clip, const audio_player_config &config)
-        : runtime_(std::make_unique<detail::player_runtime>(&context, nullptr, clip, config)) {
+    audio_player::audio_player(
+        audio_context &context, const_audio_clip_view clip, const audio_player_output_config &config
+    )
+        : runtime_(std::make_unique<detail::player_runtime>(context, clip, config)) {
     }
 
-    audio_player::audio_player(audio_mixer &mixer, audio_reader source, const audio_player_config &config)
-        : runtime_(std::make_unique<detail::player_runtime>(
-              nullptr, &mixer, std::move(source), config
-          )) {
+    audio_player::audio_player(
+        audio_mixer &mixer, audio_reader source, const audio_player_config &config, std::size_t buffer_frames
+    )
+        : runtime_(std::make_unique<detail::player_runtime>(mixer, std::move(source), config, buffer_frames)) {
     }
 
     audio_player::audio_player(audio_mixer &mixer, const_audio_clip_view clip, const audio_player_config &config)
-        : runtime_(std::make_unique<detail::player_runtime>(nullptr, &mixer, clip, config)) {
+        : runtime_(std::make_unique<detail::player_runtime>(mixer, clip, config)) {
     }
 
     audio_player::~audio_player() = default;
@@ -643,9 +646,10 @@ namespace alia {
     void audio_player::set_pan(float pan) {
         detail::validate_pan(pan);
         auto &r = require_player(runtime_);
+        if (!r.stereo_voice)
+            throw std::logic_error("audio player pan requires a stereo mixer");
         r.balance.store(pan, std::memory_order_relaxed);
-        if (r.voice)
-            r.voice->set_pan(pan);
+        r.voice->set_pan(pan);
     }
 
     float audio_player::pan() const {

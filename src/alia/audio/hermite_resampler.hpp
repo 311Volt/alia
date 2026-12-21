@@ -9,7 +9,9 @@ namespace alia {
     /// (O. Niemitalo, "Polynomial Interpolators for High-Quality Resampling of
     /// Oversampled Audio", 2001). Channels are unchanged; no anti-alias filter is
     /// applied, so downsampling aliases content above the output Nyquist rate.
-    /// Chain chebyshev2_lowpass::for_downsampling before this effect to prevent it.
+    /// Chain chebyshev2_lowpass::for_downsampling first to reduce aliasing.
+    /// The factory bypasses filtering at input/output rate ratios up to 1.2,
+    /// including 48 kHz to 44.1 kHz.
     /// Output k samples input at exactly k * input_rate / output_rate frames:
     /// rational phase, no drift or time shift. Input before frame 0 is silence.
     /// Each output requires lookahead_frames future input frames. Feed that many
@@ -22,13 +24,13 @@ namespace alia {
         hermite_resampler(int channels, int input_rate, int output_rate);
         hermite_resampler(hermite_resampler &&) noexcept;
         hermite_resampler &operator=(hermite_resampler &&) noexcept;
+        void reset() noexcept override;
+        [[nodiscard]] std::size_t input_frames_for_output(std::size_t n) const override;
+        [[nodiscard]] std::size_t output_frames_for_input(std::size_t m) const override;
 
     private:
         audio_effect_progress
         do_process(const float *in, std::size_t in_frames, float *out, std::size_t out_frames) override;
-        void do_reset() noexcept override;
-        std::size_t do_input_frames_for_output(std::size_t) const override;
-        std::size_t do_output_frames_for_input(std::size_t) const override;
         void compact() noexcept;
 
         static constexpr std::size_t chunk_frames = 512;

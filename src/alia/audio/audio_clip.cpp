@@ -1,4 +1,5 @@
 #include "sample_conversions.hpp"
+#include <cstring>
 
 namespace alia {
     audio_clip::audio_clip(sample_frame_format format, int rate, std::size_t count)
@@ -49,25 +50,15 @@ namespace alia {
         template <class D, class S>
         void convert_bytes(std::byte *dst, const std::byte *src, std::size_t count, int dc, int sc) noexcept {
             for (std::size_t f = 0; f < count; ++f) {
-                double sum = 0;
-                if (dc == 1 && sc != 1) {
-                    for (int c = 0; c < sc; ++c) {
+                map_audio_channels<D>(
+                    dc, sc,
+                    [&](std::size_t c) {
                         S point;
                         std::memcpy(&point, src + (f * sc + c) * sizeof(S), sizeof(S));
-                        sum += convert_sample_point<double>(point);
-                    }
-                }
-                for (int c = 0; c < dc; ++c) {
-                    D point;
-                    if (dc == 1 && sc != 1)
-                        point = convert_sample_point<D>(sum / sc);
-                    else {
-                        S in;
-                        std::memcpy(&in, src + (f * sc + (sc == 1 ? 0 : c)) * sizeof(S), sizeof(S));
-                        point = convert_sample_point<D>(in);
-                    }
-                    std::memcpy(dst + (f * dc + c) * sizeof(D), &point, sizeof(D));
-                }
+                        return point;
+                    },
+                    [&](std::size_t c, D point) { std::memcpy(dst + (f * dc + c) * sizeof(D), &point, sizeof(D)); }
+                );
             }
         }
 
@@ -95,13 +86,14 @@ namespace alia {
 
         void validate_erased_audio_format(sample_frame_format format) {
             (void)format.bytes_per_frame();
-            dispatch_point(format.point, []<class P> {});
+            if (!supports_erased_audio_point(format.point))
+                throw std::invalid_argument("unsupported erased audio point format");
         }
 
         audio_conversion_fn select_audio_conversion(sample_frame_format dst, sample_frame_format src) {
             validate_erased_audio_format(dst);
             validate_erased_audio_format(src);
-            if (dst.channels != src.channels && dst.channels != 1 && src.channels != 1)
+            if (!can_map_audio_channels(dst.channels, src.channels))
                 throw std::invalid_argument("unsupported audio channel mapping");
             return dispatch_point(dst.point, [&]<class D> {
                 return dispatch_point(src.point, []<class S>() -> audio_conversion_fn { return &convert_bytes<D, S>; });

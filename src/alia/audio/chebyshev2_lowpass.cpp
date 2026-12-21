@@ -81,17 +81,9 @@ namespace alia {
         return static_cast<int>(2 * section_count_);
     }
 
-    void chebyshev2_lowpass::do_reset() noexcept {
+    void chebyshev2_lowpass::reset() noexcept {
         std::fill_n(state_.get(), 2 * section_count_ * channels_, 0.0f);
         flush_phase_ = 0;
-    }
-
-    std::size_t chebyshev2_lowpass::do_input_frames_for_output(std::size_t n) const {
-        return n;
-    }
-
-    std::size_t chebyshev2_lowpass::do_output_frames_for_input(std::size_t m) const {
-        return m;
     }
 
     void chebyshev2_lowpass::filter(const float *in, float *out, std::size_t frames) noexcept {
