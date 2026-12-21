@@ -8,7 +8,10 @@
 #include "dr_audio_readers.hpp"
 #include "audio_io.hpp"
 #include "audio_codec_file.hpp"
+#include "channel_layout.hpp"
 #include "sample_conversions.hpp"
+#include <algorithm>
+#include <charconv>
 #include <cstring>
 #include <string>
 
@@ -18,6 +21,36 @@ namespace alia {
             return std::runtime_error(
                 "open_audio_reader: " + std::string(codec) + " failed to open '" + std::string(path) + "'"
             );
+        }
+
+        void check_channel_mask(std::string_view codec, unsigned int channels, std::uint32_t mask) {
+            if (!detail::channel_mask_matches(static_cast<int>(channels), mask))
+                throw std::runtime_error("open_audio_reader: unsupported " + std::string(codec) + " channel layout");
+        }
+
+        // FLAC declares a non-default layout in a Vorbis comment (RFC 9639,
+        // section 8.6.2). Stores its value, or 0 when there is none.
+        void read_flac_channel_mask(void *user, drflac_metadata *metadata) {
+            if (metadata->type != DRFLAC_METADATA_BLOCK_TYPE_VORBIS_COMMENT)
+                return;
+            constexpr std::string_view key = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK=";
+            const auto &block = metadata->data.vorbis_comment;
+            drflac_vorbis_comment_iterator comments;
+            drflac_init_vorbis_comment_iterator(&comments, block.commentCount, block.pComments);
+            drflac_uint32 length = 0;
+            while (const char *text = drflac_next_vorbis_comment(&comments, &length)) {
+                const std::string_view comment(text, length);
+                // Field names are case-insensitive ASCII.
+                if (comment.size() <= key.size() ||
+                    !std::equal(key.begin(), key.end(), comment.begin(), [](char expected, char c) {
+                        return expected == (c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c);
+                    }))
+                    continue;
+                auto value = comment.substr(key.size());
+                if (value.starts_with("0x") || value.starts_with("0X"))
+                    value.remove_prefix(2);
+                std::from_chars(value.data(), value.data() + value.size(), *static_cast<std::uint32_t *>(user), 16);
+            }
         }
 
         // Aligned scratch also makes the byte-span contract safe for unaligned
@@ -137,6 +170,7 @@ namespace alia {
                 } else {
                     throw std::runtime_error("open_audio_reader: unsupported WAV encoding");
                 }
+                check_channel_mask("WAV", wav.channels, wav.fmt.channelMask);
                 configure(point, wav.channels, wav.sampleRate, detail::audio_file_frame_count(wav.totalPCMFrameCount));
             }
 
@@ -167,15 +201,22 @@ namespace alia {
         class flac_decoder final : public dr_decoder {
         public:
             explicit flac_decoder(std::string_view path)
-                : file_(
-                      detail::open_audio_file(
-                          path, [](const char *p) { return drflac_open_file(p, nullptr); },
-                          [](const wchar_t *p) { return drflac_open_file_w(p, nullptr); }
-                      ),
-                      &drflac_close
-                  ) {
+                : file_(nullptr, &drflac_close) {
+                std::uint32_t mask = 0;
+                file_.reset(
+                    detail::open_audio_file(
+                        path,
+                        [&](const char *p) {
+                            return drflac_open_file_with_metadata(p, read_flac_channel_mask, &mask, nullptr);
+                        },
+                        [&](const wchar_t *p) {
+                            return drflac_open_file_with_metadata_w(p, read_flac_channel_mask, &mask, nullptr);
+                        }
+                    )
+                );
                 if (!file_)
                     throw open_error("dr_flac", path);
+                check_channel_mask("FLAC", file_->channels, mask);
                 std::optional<std::size_t> count;
                 if (file_->totalPCMFrameCount)
                     count = detail::audio_file_frame_count(file_->totalPCMFrameCount);

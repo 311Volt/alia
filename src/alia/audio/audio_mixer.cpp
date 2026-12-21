@@ -1,4 +1,5 @@
 #include "audio_mixer_access.hpp"
+#include "channel_layout.hpp"
 #include "chebyshev2_lowpass.hpp"
 #include "hermite_resampler.hpp"
 #include "sample_conversions.hpp"
@@ -83,25 +84,28 @@ namespace alia::detail {
                     return;
                 }
                 // Construct the stereo downmix first, then average it for mono.
-                // Layouts are SMPTE: 3 = FL FR FC, 4 = FL FR BL BR, 5 = FL FR FC
-                // BL BR, 6 = 5.1, 7 = 5.1 + BC, 8 = 7.1. FC and rear/side pairs
-                // mix at 1/sqrt(2), BC at 0.5 to each side; LFE is dropped.
+                // A mono source feeds both sides at unity. Otherwise FC and the
+                // rear and side speakers mix at 1/sqrt(2), BC at 0.5 to each
+                // side, and LFE is dropped.
                 float left[8]{}, right[8]{};
-                left[0] = 1;
-                right[channels == 1 ? 0 : 1] = 1;
                 constexpr float k = std::numbers::sqrt2_v<float> / 2;
-                if (channels >= 3 && channels != 4)
-                    left[2] = right[2] = k;
-                const int back = channels == 4 ? 2 : channels == 5 ? 3 : channels >= 6 ? 4 : -1;
-                if (back >= 0) {
-                    left[back] = k;
-                    right[back + 1] = k;
-                }
-                if (channels == 7)
-                    left[6] = right[6] = 0.5f;
-                if (channels == 8) {
-                    left[6] = k;
-                    right[7] = k;
+                if (channels == 1) {
+                    left[0] = right[0] = 1;
+                } else {
+                    const auto layout = channel_layout(channels);
+                    for (int src = 0; src < channels; ++src) {
+                        switch (layout[src]) {
+                        case speaker::front_left:   left[src] = 1; break;
+                        case speaker::front_right:  right[src] = 1; break;
+                        case speaker::front_center: left[src] = right[src] = k; break;
+                        case speaker::back_left:
+                        case speaker::side_left:    left[src] = k; break;
+                        case speaker::back_right:
+                        case speaker::side_right:   right[src] = k; break;
+                        case speaker::back_center:  left[src] = right[src] = 0.5f; break;
+                        case speaker::lfe:          break;
+                        }
+                    }
                 }
                 for (int src = 0; src < channels; ++src) {
                     if (bus_channels == 1)

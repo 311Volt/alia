@@ -1,5 +1,6 @@
 #include "mme_ops.hpp"
 #ifdef ALIA_COMPILE_AUDIO_BACKEND_MME
+#include "../channel_layout.hpp"
 #include <charconv>
 #include <limits>
 
@@ -57,7 +58,6 @@ namespace alia::detail {
         const auto stride = format.frame.bytes_per_frame();
         if (static_cast<std::uint64_t>(stride) * format.sample_rate > (std::numeric_limits<DWORD>::max)())
             return false;
-        constexpr DWORD masks[] = {0, 0x4, 0x3, 0x7, 0x33, 0x37, 0x3f, 0x13f, 0x63f};
         const bool floating = point.encoding == sample_encoding::floating_point;
         wave = {};
         // Keep legacy headers for the usual mono/stereo PCM and float formats.
@@ -72,7 +72,7 @@ namespace alia::detail {
         if (wave.Format.wFormatTag == WAVE_FORMAT_EXTENSIBLE) {
             wave.Format.cbSize = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
             wave.Samples.wValidBitsPerSample = wave.Format.wBitsPerSample;
-            wave.dwChannelMask = masks[format.frame.channels];
+            wave.dwChannelMask = channel_mask(format.frame.channels);
             wave.SubFormat = GUID{floating ? 3u : 1u, 0, 0x0010, {0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71}};
         }
         return true;

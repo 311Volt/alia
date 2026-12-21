@@ -1,5 +1,6 @@
 #include "alsa_ops.hpp"
 #ifdef ALIA_COMPILE_AUDIO_BACKEND_ALSA
+#include "../channel_layout.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
@@ -20,6 +21,21 @@ namespace alia::detail {
         };
 
         using hint_text = std::unique_ptr<char, free_memory>;
+
+        unsigned alsa_position_of(speaker position) {
+            switch (position) {
+            case speaker::front_left:   return SND_CHMAP_FL;
+            case speaker::front_right:  return SND_CHMAP_FR;
+            case speaker::front_center: return SND_CHMAP_FC;
+            case speaker::lfe:          return SND_CHMAP_LFE;
+            case speaker::back_left:    return SND_CHMAP_RL;
+            case speaker::back_right:   return SND_CHMAP_RR;
+            case speaker::back_center:  return SND_CHMAP_RC;
+            case speaker::side_left:    return SND_CHMAP_SL;
+            case speaker::side_right:   return SND_CHMAP_SR;
+            }
+            return SND_CHMAP_UNKNOWN;
+        }
 
         audio_stream_format preferred_format(audio_direction direction, std::string_view id) {
             alsa_pcm_ptr pcm;
@@ -153,28 +169,12 @@ namespace alia::detail {
             return false;
         if (channels == 1)
             return true;
-        constexpr unsigned desired[][8] = {
-            {},
-            {},
-            {SND_CHMAP_FL, SND_CHMAP_FR},
-            {SND_CHMAP_FL, SND_CHMAP_FR, SND_CHMAP_FC},
-            {SND_CHMAP_FL, SND_CHMAP_FR, SND_CHMAP_RL, SND_CHMAP_RR},
-            {SND_CHMAP_FL, SND_CHMAP_FR, SND_CHMAP_FC, SND_CHMAP_RL, SND_CHMAP_RR},
-            {SND_CHMAP_FL, SND_CHMAP_FR, SND_CHMAP_FC, SND_CHMAP_LFE, SND_CHMAP_RL, SND_CHMAP_RR},
-            {SND_CHMAP_FL, SND_CHMAP_FR, SND_CHMAP_FC, SND_CHMAP_LFE, SND_CHMAP_RL, SND_CHMAP_RR, SND_CHMAP_RC},
-            {SND_CHMAP_FL,
-             SND_CHMAP_FR,
-             SND_CHMAP_FC,
-             SND_CHMAP_LFE,
-             SND_CHMAP_RL,
-             SND_CHMAP_RR,
-             SND_CHMAP_SL,
-             SND_CHMAP_SR}
-        };
+        const auto layout = channel_layout(channels);
         for (int i = 0; i < channels; ++i) {
+            const auto desired = alsa_position_of(layout[i]);
             bool found = false;
             for (int j = 0; j < channels; ++j)
-                if (map->pos[j] == desired[channels][i]) {
+                if (map->pos[j] == desired) {
                     mapping[i] = static_cast<unsigned>(j);
                     found = true;
                     break;

@@ -102,7 +102,12 @@ namespace alia {
         static_cast<std::uint8_t>(sizeof(T))
     };
 
-    /// Channel order follows WAVEFORMATEXTENSIBLE/SMPTE (FL FR FC LFE BL BR SL SR).
+    /// Channel order follows WAVEFORMATEXTENSIBLE/SMPTE. The layout is implied by
+    /// the channel count:
+    ///   1: FC                       5: FL FR FC BL BR
+    ///   2: FL FR                    6: FL FR FC LFE BL BR
+    ///   3: FL FR FC                 7: FL FR FC LFE BC SL SR
+    ///   4: FL FR BL BR              8: FL FR FC LFE BL BR SL SR
     struct sample_frame_format {
         sample_point_format point{};
         int channels = 1;

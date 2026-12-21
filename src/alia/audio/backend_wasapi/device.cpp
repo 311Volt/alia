@@ -1,5 +1,6 @@
 #include "wasapi_ops.hpp"
 #ifdef ALIA_COMPILE_AUDIO_BACKEND_WASAPI
+#include "../channel_layout.hpp"
 #include <limits>
 
 namespace alia::detail {
@@ -114,8 +115,6 @@ namespace alia::detail {
             return false;
         if (static_cast<std::uint64_t>(stride) * format.sample_rate > (std::numeric_limits<DWORD>::max)())
             return false;
-        // Standard masks: mono, stereo, 3.0, quad, 5.0, 5.1, 6.1, 7.1.
-        constexpr DWORD masks[] = {0, 0x4, 0x3, 0x7, 0x33, 0x37, 0x3f, 0x13f, 0x63f};
         wave = {};
         wave.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
         wave.Format.nChannels = static_cast<WORD>(format.frame.channels);
@@ -125,7 +124,7 @@ namespace alia::detail {
         wave.Format.wBitsPerSample = point.bytes * 8;
         wave.Format.cbSize = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
         wave.Samples.wValidBitsPerSample = wave.Format.wBitsPerSample;
-        wave.dwChannelMask = format.frame.channels <= 8 ? masks[format.frame.channels] : 0;
+        wave.dwChannelMask = channel_mask(format.frame.channels);
         wave.SubFormat = point.encoding == sample_encoding::floating_point ? wasapi_float_subtype : wasapi_pcm_subtype;
         return true;
     }
