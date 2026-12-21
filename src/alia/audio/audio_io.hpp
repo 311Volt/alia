@@ -26,16 +26,5 @@ namespace alia {
     /// failures throw runtime_error.
     void save_audio_clip(const_audio_clip_view, std::string_view path);
 
-    struct audio_reader_registrar {
-        audio_reader_registrar(std::string_view ext, audio_reader_fn fn) {
-            register_audio_reader(ext, std::move(fn));
-        }
-    };
-
-    struct audio_writer_registrar {
-        audio_writer_registrar(std::string_view ext, audio_writer_fn fn) {
-            register_audio_writer(ext, std::move(fn));
-        }
-    };
 } // namespace alia
 #endif

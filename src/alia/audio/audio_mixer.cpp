@@ -63,14 +63,16 @@ namespace alia::detail {
                 validate_mapping(source.frame.channels, bus_channels);
                 const auto channels = source.frame.channels;
                 const sample_frame_format f32{sample_point_formats::f32, channels};
-                pulled.resize(audio_byte_count(f32, pull_frames) / sizeof(float));
-                filtered.resize(pulled.size());
-                converted.resize(audio_byte_count(f32, chunk_frames) / sizeof(float));
-                if (source.sample_rate != bus.sample_rate) {
+                const bool resampling = source.sample_rate != bus.sample_rate;
+                pulled.resize(audio_byte_count(f32, resampling ? pull_frames : chunk_frames) / sizeof(float));
+                if (resampling) {
                     auto filter = chebyshev2_lowpass::for_downsampling(channels, source.sample_rate, bus.sample_rate);
-                    if (filter.order())
+                    if (filter.order()) {
                         lowpass.emplace(std::move(filter));
+                        filtered.resize(pulled.size());
+                    }
                     resampler.emplace(channels, source.sample_rate, bus.sample_rate);
+                    converted.resize(audio_byte_count(f32, chunk_frames) / sizeof(float));
                 }
                 if (channels == bus_channels)
                     return;
@@ -152,7 +154,7 @@ namespace alia::detail {
                 }
             }
 
-            void accumulate(const float *input, float *output, std::size_t frames, bool add) const noexcept {
+            void accumulate(const float *input, float *output, std::size_t frames) const noexcept {
                 const auto channels = source_format.frame.channels;
                 for (std::size_t frame = 0; frame < frames; ++frame) {
                     for (int dst = 0; dst < bus_channels; ++dst) {
@@ -171,29 +173,28 @@ namespace alia::detail {
                             const auto gain = dst == 0 ? left_gain : right_gain;
                             value = gain == 0 ? 0 : value * gain;
                         }
-                        auto &point = output[frame * bus_channels + dst];
-                        point = add ? point + value : value;
+                        output[frame * bus_channels + dst] += value;
                     }
                 }
             }
 
-            bool mix(mixer_source &source, float pan, float *accum, std::size_t frames, bool add) {
+            void mix(mixer_source &source, float pan, float *accum, std::size_t frames) {
                 if (source.discontinuity_pending() || (current != phase::running && source.active()))
                     reset();
                 if (idle())
-                    return false;
+                    return;
                 if (current == phase::running && !source.active()) {
                     reset();
                     current = phase::idle;
-                    return false;
+                    return;
                 }
                 update_pan(pan);
                 if (!resampler) {
                     const auto block = source.render(reinterpret_cast<std::byte *>(pulled.data()), frames);
-                    accumulate(pulled.data(), accum, frames, add);
+                    accumulate(pulled.data(), accum, frames);
                     if (block.ended)
                         current = phase::idle;
-                    return true;
+                    return;
                 }
                 const auto channels = source_format.frame.channels;
                 std::size_t done = 0;
@@ -235,7 +236,7 @@ namespace alia::detail {
                     );
                     offset += progress.consumed;
                     leftover -= progress.consumed;
-                    accumulate(converted.data(), accum + done * bus_channels, progress.produced, add);
+                    accumulate(converted.data(), accum + done * bus_channels, progress.produced);
                     done += progress.produced;
                     if (!progress.consumed && !progress.produced) {
                         if (current == phase::flushing && !leftover && !flush_remaining)
@@ -246,7 +247,6 @@ namespace alia::detail {
                 if (current == phase::flushing && !leftover && !flush_remaining &&
                     !resampler->output_frames_for_input(0))
                     current = phase::idle;
-                return done != 0;
             }
         };
 
@@ -356,7 +356,6 @@ namespace alia::detail {
             for (std::size_t first = 0; first < output.frame_count();) {
                 const auto count = (std::min)(chunk_frames, output.frame_count() - first);
                 std::fill_n(accumulator.data(), count * channels, 0.0f);
-                bool has_voice = false;
                 for (std::size_t i = 0; i < total_slots; ++i) {
                     auto &slot = slots[i];
                     auto previous = slot_state::enabled;
@@ -376,10 +375,9 @@ namespace alia::detail {
                             }
                         }
                     } guard{slot};
-                    const auto mixed = slot.processor->mix(
-                        *slot.source, slot.pan.load(std::memory_order_relaxed), accumulator.data(), count, has_voice
+                    slot.processor->mix(
+                        *slot.source, slot.pan.load(std::memory_order_relaxed), accumulator.data(), count
                     );
-                    has_voice = has_voice || mixed;
                     guard.finished = i >= player_slots && slot.processor->idle();
                 }
                 const auto gain = volume.load(std::memory_order_relaxed);
@@ -414,28 +412,13 @@ namespace alia::detail {
         }
         throw std::runtime_error("audio mixer has no free player slots");
     }
-    mixer_voice::~mixer_voice() { detach(); }
-    mixer_voice::mixer_voice(mixer_voice &&other) noexcept
-        : mixer_(std::exchange(other.mixer_, nullptr)), slot_(std::exchange(other.slot_, nullptr)) {}
-    mixer_voice &mixer_voice::operator=(mixer_voice &&other) noexcept {
-        if (this != &other) {
-            detach();
-            mixer_ = std::exchange(other.mixer_, nullptr);
-            slot_ = std::exchange(other.slot_, nullptr);
-        }
-        return *this;
-    }
-    void mixer_voice::detach() noexcept {
-        if (!slot_)
-            return;
+    mixer_voice::~mixer_voice() {
         suspend();
         std::lock_guard lock(mixer_->control_mutex);
         slot_->source = nullptr;
         slot_->processor.reset();
         slot_->state.store(slot_state::free, std::memory_order_release);
         --mixer_->attachments;
-        slot_ = nullptr;
-        mixer_ = nullptr;
     }
     void mixer_voice::suspend() noexcept { slot_->suspend(); }
     void mixer_voice::resume() noexcept { slot_->resume(); }
@@ -445,7 +428,6 @@ namespace alia::detail {
     }
     void mixer_voice::set_pan(float pan) noexcept { slot_->pan.store(pan, std::memory_order_relaxed); }
     bool mixer_voice::output_failed() const { return mixer_->output_failed(); }
-    audio_stream_format mixer_voice::mix_format() const { return mixer_->format(); }
 
     mixer_runtime &audio_mixer_access::get(audio_mixer &mixer) {
         if (!mixer.runtime_)

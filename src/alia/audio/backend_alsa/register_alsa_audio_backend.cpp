@@ -3,18 +3,19 @@
 
 namespace alia {
     namespace {
-        created_audio_context create_alsa_context(const audio_context_config &) {
+        created_audio_context create_alsa_context() {
             auto context = std::make_unique<detail::alsa_context>();
             audio_backend_interface ops;
             ops.id = audio_backend::alsa;
             ops.caps.renderer_name = "ALSA PCM (nonblocking)";
-            ops.caps.has_output = !detail::alsa_enumerate_devices(context.get(), audio_direction::output).empty();
-            ops.caps.has_input = !detail::alsa_enumerate_devices(context.get(), audio_direction::input).empty();
+            ops.caps.has_output =
+                !detail::alsa_enumerate_devices(context.get(), audio_direction::output, audio_device_scope::all).empty();
+            ops.caps.has_input =
+                !detail::alsa_enumerate_devices(context.get(), audio_direction::input, audio_device_scope::all).empty();
             if (!ops.caps.has_output && !ops.caps.has_input)
                 return {};
             ops.destroy_context.operation = [](audio_context_handle *p) { delete detail::as_alsa_context(p); };
             ops.enumerate_devices.operation = detail::alsa_enumerate_devices;
-            ops.stream_format_supported.operation = detail::alsa_format_supported;
             if (ops.caps.has_output)
                 ops.create_output_stream.operation = detail::alsa_create_output;
             else
@@ -34,8 +35,8 @@ namespace alia {
         }
     } // namespace
 
-    void register_alsa_audio_backend() {
-        register_audio_backend({audio_backend::alsa, create_alsa_context});
+    audio_backend_factory alsa_audio_backend_factory() {
+        return {audio_backend::alsa, create_alsa_context};
     }
 } // namespace alia
 #endif

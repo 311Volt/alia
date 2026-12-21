@@ -6,7 +6,6 @@
 #include <dr_mp3.h>
 
 #include "dr_audio_readers.hpp"
-#include "audio_io.hpp"
 #include "audio_codec_file.hpp"
 #include "channel_layout.hpp"
 #include "sample_conversions.hpp"
@@ -96,11 +95,11 @@ namespace alia {
                 if (count_ && frame > *count_)
                     throw std::out_of_range("audio decoder seek past end of stream");
                 if (!seek_native(frame)) {
+                    if (count_)
+                        throw std::runtime_error("audio decoder: seek failed");
                     if (!seek_native(position_))
                         throw std::runtime_error("audio decoder: seek and position recovery failed");
-                    if (!count_)
-                        throw std::out_of_range("audio decoder seek past end of stream");
-                    throw std::runtime_error("audio decoder: seek failed");
+                    throw std::out_of_range("audio decoder seek past end of stream");
                 }
                 position_ = frame;
             }
@@ -306,9 +305,15 @@ namespace alia {
         };
     } // namespace
 
-    void register_dr_audio_readers() {
-        register_audio_reader("wav", [](std::string_view path) { return std::make_unique<wav_decoder>(path); });
-        register_audio_reader("flac", [](std::string_view path) { return std::make_unique<flac_decoder>(path); });
-        register_audio_reader("mp3", [](std::string_view path) { return std::make_unique<mp3_decoder>(path); });
+    std::unique_ptr<audio_decoder> detail::open_wav(std::string_view path) {
+        return std::make_unique<wav_decoder>(path);
+    }
+
+    std::unique_ptr<audio_decoder> detail::open_flac(std::string_view path) {
+        return std::make_unique<flac_decoder>(path);
+    }
+
+    std::unique_ptr<audio_decoder> detail::open_mp3(std::string_view path) {
+        return std::make_unique<mp3_decoder>(path);
     }
 } // namespace alia

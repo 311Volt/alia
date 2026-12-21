@@ -16,8 +16,7 @@ namespace alia::detail {
             return result;
         }
 
-        audio_stream_format
-        preferred_format(audio_context_handle *context, audio_direction direction, std::string_view id) {
+        audio_stream_format preferred_format(audio_direction direction, UINT device) {
             // MME has no mix-format query. Publish a format the mapper/device
             // actually accepts, preferring common PCM rates and channel counts.
             for (int rate : {48000, 44100, 22050, 11025, 8000, 96000})
@@ -25,7 +24,14 @@ namespace alia::detail {
                     for (auto point :
                          {sample_point_formats::s16, sample_point_formats::u8, sample_point_formats::f32}) {
                         const audio_stream_format format{{point, channels}, rate};
-                        if (mme_format_supported(context, direction, id, format))
+                        WAVEFORMATEXTENSIBLE wave;
+                        if (!mme_wave_format(format, wave))
+                            continue;
+                        const auto result =
+                            direction == audio_direction::output
+                                ? waveOutOpen(nullptr, device, &wave.Format, 0, 0, WAVE_FORMAT_QUERY)
+                                : waveInOpen(nullptr, device, &wave.Format, 0, 0, WAVE_FORMAT_QUERY);
+                        if (result == MMSYSERR_NOERROR)
                             return format;
                     }
             return {};
@@ -78,20 +84,8 @@ namespace alia::detail {
         return true;
     }
 
-    bool mme_format_supported(
-        audio_context_handle *, audio_direction direction, std::string_view id, const audio_stream_format &format
-    ) {
-        UINT device = 0;
-        WAVEFORMATEXTENSIBLE wave;
-        if (!mme_device_id(direction, id, device) || !mme_wave_format(format, wave))
-            return false;
-        const MMRESULT result = direction == audio_direction::output
-                                    ? waveOutOpen(nullptr, device, &wave.Format, 0, 0, WAVE_FORMAT_QUERY)
-                                    : waveInOpen(nullptr, device, &wave.Format, 0, 0, WAVE_FORMAT_QUERY);
-        return result == MMSYSERR_NOERROR;
-    }
-
-    std::vector<audio_device_info> mme_enumerate_devices(audio_context_handle *context, audio_direction direction) {
+    std::vector<audio_device_info>
+    mme_enumerate_devices(audio_context_handle *, audio_direction direction, audio_device_scope scope) {
         std::vector<audio_device_info> result;
         const bool output = direction == audio_direction::output;
         const UINT count = output ? waveOutGetNumDevs() : waveInGetNumDevs();
@@ -99,11 +93,11 @@ namespace alia::detail {
             return result;
         // The mapper resolves only when opening. The selected handle is kept
         // for the stream's lifetime, including after stop/start and device loss.
-        const auto preferred = preferred_format(context, direction, "default");
+        const auto preferred = preferred_format(direction, WAVE_MAPPER);
         if (preferred.sample_rate > 0)
-            result.push_back(
-                {"default", output ? "Default MME output" : "Default MME input", direction, true, preferred}
-            );
+            result.push_back({"default", output ? "Default MME output" : "Default MME input", true, preferred});
+        if (scope == audio_device_scope::default_only)
+            return result;
         for (UINT i = 0; i < count; ++i) {
             std::string name;
             if (output) {
@@ -118,9 +112,9 @@ namespace alia::detail {
                 name = to_utf8(caps.szPname);
             }
             auto id = std::string(output ? "out:" : "in:") + std::to_string(i);
-            const auto format = preferred_format(context, direction, id);
+            const auto format = preferred_format(direction, i);
             if (format.sample_rate > 0)
-                result.push_back({std::move(id), std::move(name), direction, false, format});
+                result.push_back({std::move(id), std::move(name), false, format});
         }
         return result;
     }

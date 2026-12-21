@@ -48,20 +48,32 @@ namespace alia {
         const auto requested = bytes.size() / stride;
         if (requested > (std::numeric_limits<std::size_t>::max)() - position_)
             throw std::length_error("audio reader position overflow");
-        const auto read = decoder_->read(bytes);
-        if (read > requested || (count_ && read > *count_ - position_))
-            throw std::runtime_error("audio decoder returned an invalid frame count");
-        position_ += read;
-        if (read < requested && count_ && position_ != *count_)
-            throw std::runtime_error("audio decoder reached EOF before its advertised frame count");
-        return read;
+        try {
+            const auto read = decoder_->read(bytes);
+            if (read > requested || (count_ && read > *count_ - position_))
+                throw std::runtime_error("audio decoder returned an invalid frame count");
+            position_ += read;
+            if (read < requested && count_ && position_ != *count_)
+                throw std::runtime_error("audio decoder reached EOF before its advertised frame count");
+            return read;
+        } catch (...) {
+            decoder_.reset();
+            throw;
+        }
     }
 
     void audio_reader::seek(std::size_t frame) {
         (void)format();
         if (count_ && frame > *count_)
             throw std::out_of_range("audio_reader::seek: past end of stream");
-        decoder_->seek(frame);
+        try {
+            decoder_->seek(frame);
+        } catch (const std::out_of_range &) {
+            throw;
+        } catch (...) {
+            decoder_.reset();
+            throw;
+        }
         position_ = frame;
     }
 

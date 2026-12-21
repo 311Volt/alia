@@ -1,5 +1,4 @@
 #include "stb_vorbis_reader.hpp"
-#include "audio_io.hpp"
 #include "audio_codec_file.hpp"
 #include <algorithm>
 #include <array>
@@ -76,12 +75,8 @@ namespace alia {
             void seek(std::size_t frame) override {
                 if (frame > count_)
                     throw std::out_of_range("Vorbis decoder seek past end of stream");
-                if (!seek_native(frame)) {
-                    (void)stb_vorbis_get_error(file_.get());
-                    if (!seek_native(position_))
-                        throw std::runtime_error("Vorbis decoder: seek and position recovery failed");
+                if (!seek_native(frame))
                     throw std::runtime_error("Vorbis decoder: seek failed");
-                }
                 position_ = frame;
             }
 
@@ -127,7 +122,7 @@ namespace alia {
         };
     } // namespace
 
-    void register_stb_vorbis_reader() {
-        register_audio_reader("ogg", [](std::string_view path) { return std::make_unique<vorbis_decoder>(path); });
+    std::unique_ptr<audio_decoder> detail::open_vorbis(std::string_view path) {
+        return std::make_unique<vorbis_decoder>(path);
     }
 } // namespace alia

@@ -10,38 +10,16 @@
 #include <mmreg.h>
 
 #include "../audio_backend_interface.hpp"
+#include "../windows_audio_worker.hpp"
 #include <array>
 #include <atomic>
 #include <memory>
-#include <thread>
 #include <utility>
 
 namespace alia::detail {
     struct mme_context : audio_context_handle {};
 
-    struct mme_event {
-        HANDLE value;
-
-        explicit mme_event(bool manual = false) : value(CreateEventW(nullptr, manual, FALSE, nullptr)) {
-        }
-
-        ~mme_event() {
-            if (value)
-                CloseHandle(value);
-        }
-
-        mme_event(const mme_event &) = delete;
-        mme_event &operator=(const mme_event &) = delete;
-    };
-    enum class mme_command {
-        none,
-        start,
-        stop,
-        quit
-    };
-
     struct mme_stream : audio_stream_handle {
-        mme_context *context = nullptr;
         audio_direction direction{};
         audio_stream_properties properties{};
         HWAVEOUT output = nullptr;
@@ -53,13 +31,9 @@ namespace alia::detail {
         static constexpr std::size_t buffer_count = 4;
         std::array<WAVEHDR, buffer_count> headers{};
         std::unique_ptr<std::byte[]> data;
-        mme_event command_event, ready_event, audio_event;
-        mme_event exit_event{true};
-        std::atomic<mme_command> command{mme_command::none};
+        windows_audio_worker worker;
         std::atomic<audio_stream_state> state{audio_stream_state::stopped};
         std::atomic<std::int64_t> position{0};
-        bool started = false; // Published through ready_event.
-        std::thread worker;
         ~mme_stream();
     };
 
@@ -77,8 +51,7 @@ namespace alia::detail {
 
     bool mme_device_id(audio_direction, std::string_view, UINT &);
     bool mme_wave_format(const audio_stream_format &, WAVEFORMATEXTENSIBLE &);
-    std::vector<audio_device_info> mme_enumerate_devices(audio_context_handle *, audio_direction);
-    bool mme_format_supported(audio_context_handle *, audio_direction, std::string_view, const audio_stream_format &);
+    std::vector<audio_device_info> mme_enumerate_devices(audio_context_handle *, audio_direction, audio_device_scope);
     audio_stream_handle *mme_create_output(audio_context_handle *, const audio_stream_desc &, audio_render_fn);
     audio_stream_handle *mme_create_input(audio_context_handle *, const audio_stream_desc &, audio_capture_fn);
     void mme_destroy_stream(audio_stream_handle *);

@@ -41,7 +41,8 @@ namespace alia {
     /// locks or notifies. Buffer capacity is rounded up to a power of two.
     /// At EOF in once mode the logical state becomes stopped; the device keeps
     /// producing silence until pause(), stop() or destruction quiesces it. An
-    /// attached voice idles until play(), stop() or destruction.
+    /// attached voice idles until play(), stop() or destruction. Playing a
+    /// reader again after natural EOF seeks to zero and refills its buffer.
     /// A default/moved-from player reports stopped and has no source.
     class audio_player {
     public:

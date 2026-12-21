@@ -30,7 +30,6 @@ namespace alia::detail {
     };
 
     struct alsa_stream : audio_stream_handle {
-        alsa_context *context = nullptr;
         audio_direction direction{};
         audio_stream_properties properties{};
         alsa_pcm_ptr pcm;
@@ -66,14 +65,14 @@ namespace alia::detail {
     }
 
     snd_pcm_format_t alsa_point_format(sample_point_format);
-    bool alsa_open(audio_direction, std::string_view, alsa_pcm_ptr &);
+    int alsa_open(audio_direction, std::string_view, alsa_pcm_ptr &);
+    void alsa_check(int status, const char *operation);
     bool alsa_configure(
         snd_pcm_t *, const audio_stream_format &, int period_frames, audio_stream_properties &,
         snd_pcm_uframes_t &buffer_frames
     );
     bool alsa_channel_map(snd_pcm_t *, int channels, std::array<unsigned, 8> &);
-    std::vector<audio_device_info> alsa_enumerate_devices(audio_context_handle *, audio_direction);
-    bool alsa_format_supported(audio_context_handle *, audio_direction, std::string_view, const audio_stream_format &);
+    std::vector<audio_device_info> alsa_enumerate_devices(audio_context_handle *, audio_direction, audio_device_scope);
     audio_stream_handle *alsa_create_output(audio_context_handle *, const audio_stream_desc &, audio_render_fn);
     audio_stream_handle *alsa_create_input(audio_context_handle *, const audio_stream_desc &, audio_capture_fn);
     void alsa_destroy_stream(audio_stream_handle *);

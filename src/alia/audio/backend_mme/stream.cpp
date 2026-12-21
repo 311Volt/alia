@@ -7,13 +7,7 @@
 namespace alia::detail {
     namespace {
         void run_stream(mme_stream &stream) noexcept {
-            struct signal_exit {
-                HANDLE event;
-
-                ~signal_exit() {
-                    SetEvent(event);
-                }
-            } on_exit{stream.exit_event.value};
+            windows_audio_worker::signal_exit on_exit{stream.worker};
 
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
             const bool output = stream.direction == audio_direction::output;
@@ -79,13 +73,13 @@ namespace alia::detail {
                 return (output ? waveOutWrite(stream.output, &header, sizeof(header))
                                : waveInAddBuffer(stream.input, &header, sizeof(header))) == MMSYSERR_NOERROR;
             };
-            const HANDLE events[] = {stream.command_event.value, stream.audio_event.value};
+            const HANDLE events[] = {stream.worker.command_event.value, stream.worker.audio_event.value};
             while (!quitting) {
-                const DWORD wake = WaitForMultipleObjects(2, events, FALSE, running ? 100 : INFINITE);
-                if (wake == WAIT_OBJECT_0) {
-                    const auto command = stream.command.exchange(mme_command::none, std::memory_order_acq_rel);
-                    if (command == mme_command::start) {
-                        stream.started = false;
+                const DWORD wake = WaitForMultipleObjects(2, events, FALSE, running ? 100 : 1000);
+                if (stream.worker.command_pending(wake)) {
+                    const auto command = stream.worker.command.exchange(windows_audio_command::none, std::memory_order_acq_rel);
+                    if (command == windows_audio_command::start) {
+                        stream.worker.started = false;
                         if (stream.state.load(std::memory_order_acquire) != audio_stream_state::failed) {
                             bool ok = true;
                             if (!running) {
@@ -114,11 +108,11 @@ namespace alia::detail {
                                 fail();
                             else {
                                 running = true;
-                                stream.started = true;
+                                stream.worker.started = true;
                                 stream.state.store(audio_stream_state::running, std::memory_order_release);
                             }
                         }
-                    } else if (command == mme_command::stop || command == mme_command::quit) {
+                    } else if (command == windows_audio_command::stop || command == windows_audio_command::quit) {
                         if (running) {
                             const bool clock_ok = update_position();
                             running = false;
@@ -128,9 +122,9 @@ namespace alia::detail {
                         }
                         if (stream.state.load(std::memory_order_acquire) != audio_stream_state::failed)
                             stream.state.store(audio_stream_state::stopped, std::memory_order_release);
-                        quitting = command == mme_command::quit;
+                        quitting = command == windows_audio_command::quit;
                     }
-                    SetEvent(stream.ready_event.value);
+                    stream.worker.acknowledge();
                     continue;
                 }
                 if (wake != WAIT_OBJECT_0 + 1 && wake != WAIT_TIMEOUT) {
@@ -153,7 +147,7 @@ namespace alia::detail {
                     pending_flags = pending_flags | audio_callback_flags::discontinuity |
                                     (output ? audio_callback_flags::underflow : audio_callback_flags::overflow);
                 for (std::size_t i = 0; i < stream.buffer_count && running; ++i) {
-                    if (stream.command.load(std::memory_order_acquire) != mme_command::none)
+                    if (stream.worker.command.load(std::memory_order_acquire) != windows_audio_command::none)
                         break;
                     auto &header = stream.headers[next];
                     if (!(header.dwFlags & WHDR_DONE))
@@ -189,62 +183,42 @@ namespace alia::detail {
                 reset();
         }
 
-        void require_control_thread(const mme_stream &stream) {
-            if (stream.worker.get_id() == std::this_thread::get_id())
-                throw std::logic_error("audio stream start/stop/destroy is forbidden from its callback");
-        }
-
-        void send_command(mme_stream &stream, mme_command command) {
-            require_control_thread(stream);
-            if (WaitForSingleObject(stream.exit_event.value, 0) == WAIT_OBJECT_0) {
-                stream.started = false;
-                return;
-            }
-            stream.command.store(command, std::memory_order_release);
-            if (!SetEvent(stream.command_event.value))
-                throw std::runtime_error("MME worker command failed");
-            const HANDLE events[] = {stream.ready_event.value, stream.exit_event.value};
-            const DWORD result = WaitForMultipleObjects(2, events, FALSE, INFINITE);
-            if (result == WAIT_OBJECT_0 + 1)
-                stream.started = false;
-            else if (result != WAIT_OBJECT_0)
-                throw std::runtime_error("MME worker command failed");
-        }
-
         audio_stream_handle *create_stream(
-            audio_context_handle *context, const audio_stream_desc &desc, audio_render_fn render,
-            audio_capture_fn capture
+            const audio_stream_desc &desc, audio_render_fn render, audio_capture_fn capture
         ) {
             const auto direction = render ? audio_direction::output : audio_direction::input;
             UINT device = 0;
             WAVEFORMATEXTENSIBLE wave;
-            if (desc.period_frames < 0 || !mme_device_id(direction, desc.device_id, device) ||
-                !mme_wave_format(desc.format, wave))
+            if (!mme_device_id(direction, desc.device_id, device))
+                throw std::runtime_error("MME endpoint unavailable: " + std::string(desc.device_id));
+            if (!mme_wave_format(desc.format, wave))
                 return nullptr;
             auto stream = std::make_unique<mme_stream>();
-            stream->context = as_mme_context(context);
             stream->direction = direction;
             stream->user = desc.user;
             stream->render = render;
             stream->capture = capture;
             const int period = desc.period_frames ? desc.period_frames : (std::max)(1, desc.format.sample_rate / 100);
+            if (period <= 0)
+                throw std::invalid_argument("invalid MME stream period");
             const auto bytes = audio_byte_count(desc.format.frame, period);
             if (bytes > (std::numeric_limits<DWORD>::max)() ||
                 bytes > (std::numeric_limits<std::size_t>::max)() / stream->buffer_count)
-                return nullptr;
+                throw std::length_error("MME stream buffers are too large");
             stream->properties = {
                 desc.format, period, period, double(period) * stream->buffer_count / desc.format.sample_rate
             };
-            stream->data = std::make_unique<std::byte[]>(bytes * stream->buffer_count);
-            if (!stream->command_event.value || !stream->ready_event.value || !stream->audio_event.value ||
-                !stream->exit_event.value)
-                return nullptr;
-            const auto event = reinterpret_cast<DWORD_PTR>(stream->audio_event.value);
+            if (!stream->worker.command_event.value || !stream->worker.audio_event.value)
+                throw std::runtime_error("MME event creation failed");
+            const auto event = reinterpret_cast<DWORD_PTR>(stream->worker.audio_event.value);
             const MMRESULT opened = render
                                         ? waveOutOpen(&stream->output, device, &wave.Format, event, 0, CALLBACK_EVENT)
                                         : waveInOpen(&stream->input, device, &wave.Format, event, 0, CALLBACK_EVENT);
-            if (opened != MMSYSERR_NOERROR)
+            if (opened == WAVERR_BADFORMAT)
                 return nullptr;
+            if (opened != MMSYSERR_NOERROR)
+                throw std::runtime_error("MME stream open failed (MMRESULT " + std::to_string(opened) + ")");
+            stream->data = std::make_unique<std::byte[]>(bytes * stream->buffer_count);
             for (std::size_t i = 0; i < stream->buffer_count; ++i) {
                 auto &header = stream->headers[i];
                 header.lpData = reinterpret_cast<LPSTR>(stream->data.get() + i * bytes);
@@ -252,30 +226,31 @@ namespace alia::detail {
                 const MMRESULT prepared = render ? waveOutPrepareHeader(stream->output, &header, sizeof(header))
                                                  : waveInPrepareHeader(stream->input, &header, sizeof(header));
                 if (prepared != MMSYSERR_NOERROR)
-                    return nullptr;
+                    throw std::runtime_error("MME buffer setup failed (MMRESULT " + std::to_string(prepared) + ")");
             }
-            stream->worker = std::thread([ptr = stream.get()] { run_stream(*ptr); });
+            stream->worker.thread = std::thread([ptr = stream.get()] { run_stream(*ptr); });
             return stream.release();
         }
     } // namespace
 
     mme_stream::~mme_stream() {
-        if (worker.joinable()) {
-            if (worker.get_id() == std::this_thread::get_id())
-                std::terminate();
-            command.store(mme_command::quit, std::memory_order_release);
-            SetEvent(command_event.value);
-            worker.join();
-        }
+        worker.shutdown();
+        // The worker normally returns every queued header. Retry the native
+        // reset only if a failed command left headers in the driver queue.
+        const bool queued = std::any_of(headers.begin(), headers.end(), [](const auto &header) {
+            return (header.dwFlags & WHDR_INQUEUE) != 0;
+        });
         if (output) {
-            waveOutReset(output);
+            if (queued)
+                waveOutReset(output);
             for (auto &header : headers)
                 if (header.dwFlags & WHDR_PREPARED)
                     waveOutUnprepareHeader(output, &header, sizeof(header));
             waveOutClose(output);
         }
         if (input) {
-            waveInReset(input);
+            if (queued)
+                waveInReset(input);
             for (auto &header : headers)
                 if (header.dwFlags & WHDR_PREPARED)
                     waveInUnprepareHeader(input, &header, sizeof(header));
@@ -284,17 +259,20 @@ namespace alia::detail {
     }
 
     audio_stream_handle *
-    mme_create_output(audio_context_handle *context, const audio_stream_desc &desc, audio_render_fn callback) {
-        return callback ? create_stream(context, desc, callback, nullptr) : nullptr;
+    mme_create_output(audio_context_handle *, const audio_stream_desc &desc, audio_render_fn callback) {
+        if (!callback)
+            throw std::invalid_argument("MME output stream needs a callback");
+        return create_stream(desc, callback, nullptr);
     }
 
     audio_stream_handle *
-    mme_create_input(audio_context_handle *context, const audio_stream_desc &desc, audio_capture_fn callback) {
-        return callback ? create_stream(context, desc, nullptr, callback) : nullptr;
+    mme_create_input(audio_context_handle *, const audio_stream_desc &desc, audio_capture_fn callback) {
+        if (!callback)
+            throw std::invalid_argument("MME input stream needs a callback");
+        return create_stream(desc, nullptr, callback);
     }
 
     void mme_destroy_stream(audio_stream_handle *p) {
-        require_control_thread(*as_mme_stream(p));
         delete as_mme_stream(p);
     }
 
@@ -303,13 +281,11 @@ namespace alia::detail {
     }
 
     bool mme_start(audio_stream_handle *p) {
-        auto &stream = *as_mme_stream(p);
-        send_command(stream, mme_command::start);
-        return stream.started;
+        return as_mme_stream(p)->worker.send(windows_audio_command::start, "MME");
     }
 
     void mme_stop(audio_stream_handle *p) {
-        send_command(*as_mme_stream(p), mme_command::stop);
+        as_mme_stream(p)->worker.send(windows_audio_command::stop, "MME");
     }
 
     audio_stream_state mme_state(const audio_stream_handle *p) {

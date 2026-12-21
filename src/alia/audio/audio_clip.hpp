@@ -6,6 +6,7 @@
 #include <bit>
 #include <memory>
 #include <span>
+#include <string_view>
 #include <utility>
 
 namespace alia {
@@ -267,6 +268,7 @@ namespace alia {
 
     private:
         friend class audio_reader;
+        friend audio_clip load_audio_clip(std::string_view, sample_frame_format);
         audio_clip(sample_frame_format, int rate, std::size_t count);
         sample_frame_format format_{};
         int rate_ = 0;

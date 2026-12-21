@@ -17,10 +17,12 @@ namespace alia {
         [[nodiscard]] virtual std::optional<std::size_t> frame_count() const = 0;
         /// frames.size() must be a multiple of format().frame.bytes_per_frame().
         /// Returns frames written; short reads mean EOF. Throws runtime_error on
-        /// detected corruption or I/O failure. An empty span does not advance.
+        /// detected corruption or I/O failure. A decode failure invalidates the
+        /// cursor. An empty span does not advance.
         virtual std::size_t read(std::span<std::byte> frames) = 0;
         /// Absolute frame seek, including exactly EOF. Throws out_of_range past
-        /// EOF, runtime_error on other failures. A failed seek preserves position.
+        /// EOF and preserves position in that case. Other failures throw
+        /// runtime_error and invalidate the cursor.
         virtual void seek(std::size_t frame) = 0;
     };
 
@@ -29,8 +31,9 @@ namespace alia {
     }
 
     /// Move-only decoder owner. All operations require external synchronization.
-    /// A default/moved-from reader is invalid; reading or querying its format
-    /// throws logic_error. Reads require an exact native frame format match.
+    /// Default and moved-from readers are invalid. Decode errors and failed
+    /// non-bounds seeks also invalidate the reader. Reads require an exact
+    /// native frame format match.
     class audio_reader {
     public:
         audio_reader() = default;
@@ -61,7 +64,7 @@ namespace alia {
         [[nodiscard]] std::optional<std::size_t> frame_count() const;
 
         [[nodiscard]] std::size_t position() const noexcept {
-            return position_;
+            return valid() ? position_ : 0;
         }
 
         template <sample_frame F, std::size_t N>

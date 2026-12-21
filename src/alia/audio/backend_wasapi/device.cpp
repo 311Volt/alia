@@ -72,14 +72,14 @@ namespace alia::detail {
         }
     } // namespace
 
-    bool wasapi_enumerator(wasapi_com_ptr<IMMDeviceEnumerator> &enumerator) {
-        return SUCCEEDED(CoCreateInstance(
+    HRESULT wasapi_enumerator(wasapi_com_ptr<IMMDeviceEnumerator> &enumerator) {
+        return CoCreateInstance(
             wasapi_enumerator_class,
             nullptr,
             CLSCTX_INPROC_SERVER,
             wasapi_enumerator_iid,
             reinterpret_cast<void **>(enumerator.put())
-        ));
+        );
     }
 
     bool wasapi_endpoint(
@@ -133,91 +133,67 @@ namespace alia::detail {
         IMMDevice *device, const audio_stream_format &format, int period_frames, wasapi_com_ptr<IAudioClient> &client
     ) {
         WAVEFORMATEXTENSIBLE wave;
-        if (!wasapi_wave_format(format, wave) || period_frames < 0)
+        if (!wasapi_wave_format(format, wave))
             return false;
+        if (period_frames < 0)
+            throw std::invalid_argument("invalid WASAPI stream period");
         const auto duration = static_cast<REFERENCE_TIME>(10000000LL * period_frames / format.sample_rate);
-        auto activate = [&] {
-            return SUCCEEDED(device->Activate(
+        auto initialize = [&](DWORD flags) {
+            const auto activated = device->Activate(
                 wasapi_client_iid, CLSCTX_INPROC_SERVER, nullptr, reinterpret_cast<void **>(client.put())
-            ));
+            );
+            if (FAILED(activated))
+                throw std::runtime_error(
+                    "WASAPI audio client activation failed (HRESULT " + std::to_string(activated) + ")"
+                );
+            return client->Initialize(
+                AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK | flags, duration, 0,
+                &wave.Format, nullptr
+            );
         };
-        if (!activate())
-            return false;
-        WAVEFORMATEX *closest = nullptr;
-        const HRESULT support = client->IsFormatSupported(AUDCLNT_SHAREMODE_SHARED, &wave.Format, &closest);
-        CoTaskMemFree(closest); // S_FALSE is not exact support.
-        // Probe the conversion flags by initializing the exact requested format.
-        // Older systems reject these flags; no version-dependent DLL imports.
-        // https://learn.microsoft.com/windows/win32/coreaudio/audclnt-streamflags-xxx-constants
         constexpr DWORD conversion_flags = 0x80000000u | 0x08000000u; // AUTOCONVERTPCM | SRC_DEFAULT_QUALITY
-        HRESULT result = client->Initialize(
-            AUDCLNT_SHAREMODE_SHARED,
-            AUDCLNT_STREAMFLAGS_EVENTCALLBACK | conversion_flags,
-            duration,
-            0,
-            &wave.Format,
-            nullptr
-        );
-        if (SUCCEEDED(result))
-            return true;
-        if (support != S_OK || !activate())
+        auto result = initialize(conversion_flags);
+        // Older audio engines can reject the conversion flags. Retry the
+        // same format on a fresh client using only event-driven buffering.
+        if (result == E_INVALIDARG || result == AUDCLNT_E_INVALID_STREAM_FLAG)
+            result = initialize(0);
+        if (result == AUDCLNT_E_UNSUPPORTED_FORMAT)
             return false;
-        return SUCCEEDED(client->Initialize(
-            AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, duration, 0, &wave.Format, nullptr
-        ));
+        if (FAILED(result))
+            throw std::runtime_error(
+                "WASAPI audio client initialization failed (HRESULT " + std::to_string(result) + ")"
+            );
+        return true;
     }
 
-    bool wasapi_format_supported(
-        audio_context_handle *, audio_direction direction, std::string_view id, const audio_stream_format &format
-    ) {
-        wasapi_com_scope apartment;
-        if (!apartment.usable())
-            return false;
-        wasapi_com_ptr<IMMDeviceEnumerator> enumerator;
-        wasapi_com_ptr<IMMDevice> device;
-        wasapi_com_ptr<IAudioClient> client;
-        return wasapi_enumerator(enumerator) && wasapi_endpoint(enumerator.get(), direction, id, device) &&
-               wasapi_initialize(device.get(), format, 0, client);
-    }
-
-    std::vector<audio_device_info> wasapi_enumerate_devices(audio_context_handle *, audio_direction direction) {
+    std::vector<audio_device_info>
+    wasapi_enumerate_devices(audio_context_handle *, audio_direction direction, audio_device_scope scope) {
         wasapi_com_scope apartment;
         if (!apartment.usable())
             throw std::runtime_error("WASAPI COM initialization failed");
         wasapi_com_ptr<IMMDeviceEnumerator> enumerator;
-        if (!wasapi_enumerator(enumerator))
+        if (FAILED(wasapi_enumerator(enumerator)))
             throw std::runtime_error("WASAPI endpoint enumeration unavailable");
         wasapi_com_ptr<IMMDevice> default_device;
         std::string default_id;
         if (wasapi_endpoint(enumerator.get(), direction, {}, default_device))
             default_id = endpoint_id(default_device.get());
-        wasapi_com_ptr<IMMDeviceCollection> collection;
-        if (FAILED(enumerator->EnumAudioEndpoints(
-                direction == audio_direction::output ? eRender : eCapture, DEVICE_STATE_ACTIVE, collection.put()
-            )))
-            throw std::runtime_error("WASAPI endpoint enumeration failed");
-        UINT count = 0;
-        if (FAILED(collection->GetCount(&count)))
-            throw std::runtime_error("WASAPI endpoint count failed");
         std::vector<audio_device_info> result;
-        for (UINT i = 0; i < count; ++i) {
-            wasapi_com_ptr<IMMDevice> device;
+        auto describe = [&](IMMDevice *device, std::string id) {
+            if (id.empty())
+                return;
             wasapi_com_ptr<IAudioClient> client;
-            if (FAILED(collection->Item(i, device.put())) ||
-                FAILED(device->Activate(
+            if (FAILED(device->Activate(
                     wasapi_client_iid, CLSCTX_INPROC_SERVER, nullptr, reinterpret_cast<void **>(client.put())
                 )))
-                continue;
+                return;
             WAVEFORMATEX *raw = nullptr;
             if (FAILED(client->GetMixFormat(&raw)))
-                continue;
+                return;
             wasapi_task_ptr<WAVEFORMATEX> wave(raw);
             audio_device_info info;
-            info.id = endpoint_id(device.get());
-            if (info.id.empty())
-                continue;
+            info.id = std::move(id);
             info.name = info.id;
-            info.direction = direction;
             info.is_default = info.id == default_id;
             info.preferred = mix_format(*wave);
             wasapi_com_ptr<IPropertyStore> properties;
@@ -228,6 +204,23 @@ namespace alia::detail {
                     info.name = to_utf8(name.value.pwszVal);
             }
             result.push_back(std::move(info));
+        };
+        if (scope == audio_device_scope::default_only) {
+            describe(default_device.get(), default_id);
+            return result;
+        }
+        wasapi_com_ptr<IMMDeviceCollection> collection;
+        if (FAILED(enumerator->EnumAudioEndpoints(
+                direction == audio_direction::output ? eRender : eCapture, DEVICE_STATE_ACTIVE, collection.put()
+            )))
+            throw std::runtime_error("WASAPI endpoint enumeration failed");
+        UINT count = 0;
+        if (FAILED(collection->GetCount(&count)))
+            throw std::runtime_error("WASAPI endpoint count failed");
+        for (UINT i = 0; i < count; ++i) {
+            wasapi_com_ptr<IMMDevice> device;
+            if (SUCCEEDED(collection->Item(i, device.put())))
+                describe(device.get(), endpoint_id(device.get()));
         }
         return result;
     }

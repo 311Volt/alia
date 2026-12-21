@@ -23,15 +23,8 @@ namespace alia::detail {
         };
 
         void run_stream(wasapi_stream &stream) noexcept {
-            struct signal_exit {
-                HANDLE event;
+            windows_audio_worker::signal_exit on_exit{stream.worker};
 
-                ~signal_exit() {
-                    SetEvent(event);
-                }
-            } on_exit{stream.exit_event.value};
-
-            bool startup_published = false;
             try {
                 wasapi_com_scope apartment(COINIT_MULTITHREADED);
                 wasapi_com_ptr<IMMDeviceEnumerator> enumerator;
@@ -40,11 +33,15 @@ namespace alia::detail {
                 wasapi_com_ptr<IAudioRenderClient> render;
                 wasapi_com_ptr<IAudioCaptureClient> capture;
                 wasapi_com_ptr<IAudioClock> clock;
-                if (!apartment.usable() || !wasapi_enumerator(enumerator) ||
-                    !wasapi_endpoint(enumerator.get(), stream.direction, stream.device_id, endpoint) ||
-                    !wasapi_initialize(endpoint.get(), stream.properties.format, stream.requested_period, client))
-                    throw std::runtime_error("WASAPI stream initialization failed");
-                if (FAILED(client->SetEventHandle(stream.audio_event.value)))
+                if (!apartment.usable())
+                    throw std::runtime_error("WASAPI worker COM initialization failed");
+                if (FAILED(wasapi_enumerator(enumerator)))
+                    throw std::runtime_error("WASAPI worker endpoint enumeration unavailable");
+                if (!wasapi_endpoint(enumerator.get(), stream.direction, stream.device_id, endpoint))
+                    throw std::runtime_error("WASAPI endpoint unavailable: " + stream.device_id);
+                if (!wasapi_initialize(endpoint.get(), stream.properties.format, stream.requested_period, client))
+                    return;
+                if (FAILED(client->SetEventHandle(stream.worker.audio_event.value)))
                     throw std::runtime_error("WASAPI event setup failed");
                 const bool output = stream.direction == audio_direction::output;
                 if (output) {
@@ -75,11 +72,10 @@ namespace alia::detail {
                 }
                 mmcss_scope scheduling(*stream.context);
                 stream.opened = true;
-                startup_published = true;
-                SetEvent(stream.ready_event.value);
+                stream.worker.acknowledge();
                 bool running = false, quitting = false, rendered = false;
                 std::int64_t render_frame = 0, capture_frame = 0;
-                const HANDLE events[] = {stream.command_event.value, stream.audio_event.value};
+                const HANDLE events[] = {stream.worker.command_event.value, stream.worker.audio_event.value};
                 auto update_position = [&]() noexcept -> bool {
                     UINT64 ticks = 0;
                     if (FAILED(clock->GetPosition(&ticks, nullptr)))
@@ -103,10 +99,10 @@ namespace alia::detail {
                 while (!quitting) {
                     // A timeout also notices device loss when the engine stops signaling.
                     const DWORD wake = WaitForMultipleObjects(2, events, FALSE, 1000);
-                    if (wake == WAIT_OBJECT_0) {
-                        const auto command = stream.command.exchange(wasapi_command::none, std::memory_order_acq_rel);
-                        if (command == wasapi_command::start) {
-                            stream.started = false;
+                    if (stream.worker.command_pending(wake)) {
+                        const auto command = stream.worker.command.exchange(windows_audio_command::none, std::memory_order_acq_rel);
+                        if (command == windows_audio_command::start) {
+                            stream.worker.started = false;
                             if (stream.state.load(std::memory_order_acquire) != audio_stream_state::failed) {
                                 HRESULT result = S_OK;
                                 if (!running && output) {
@@ -131,11 +127,11 @@ namespace alia::detail {
                                     fail();
                                 else {
                                     running = true;
-                                    stream.started = true;
+                                    stream.worker.started = true;
                                     stream.state.store(audio_stream_state::running, std::memory_order_release);
                                 }
                             }
-                        } else if (command == wasapi_command::stop || command == wasapi_command::quit) {
+                        } else if (command == windows_audio_command::stop || command == windows_audio_command::quit) {
                             if (running) {
                                 const HRESULT stopped = client->Stop();
                                 if (!update_position() || FAILED(stopped))
@@ -144,9 +140,9 @@ namespace alia::detail {
                             running = false;
                             if (stream.state.load(std::memory_order_acquire) != audio_stream_state::failed)
                                 stream.state.store(audio_stream_state::stopped, std::memory_order_release);
-                            quitting = command == wasapi_command::quit;
+                            quitting = command == windows_audio_command::quit;
                         }
-                        SetEvent(stream.ready_event.value);
+                        stream.worker.acknowledge();
                         continue;
                     }
                     if (wake != WAIT_OBJECT_0 + 1 && wake != WAIT_TIMEOUT) {
@@ -159,7 +155,7 @@ namespace alia::detail {
                         fail();
                         continue;
                     }
-                    if (stream.command.load(std::memory_order_acquire) != wasapi_command::none)
+                    if (stream.worker.command.load(std::memory_order_acquire) != windows_audio_command::none)
                         continue;
                     if (output) {
                         UINT32 padding = 0;
@@ -185,7 +181,7 @@ namespace alia::detail {
                         if (FAILED(render->ReleaseBuffer(count, 0)))
                             fail();
                     } else {
-                        while (running && stream.command.load(std::memory_order_acquire) == wasapi_command::none) {
+                        while (running && stream.worker.command.load(std::memory_order_acquire) == windows_audio_command::none) {
                             UINT32 packet = 0;
                             if (FAILED(capture->GetNextPacketSize(&packet))) {
                                 fail();
@@ -234,10 +230,8 @@ namespace alia::detail {
                 // before CoUninitialize and before the worker is joined.
             } catch (...) {
                 stream.state.store(audio_stream_state::failed, std::memory_order_release);
-                if (!startup_published) {
-                    stream.opened = false;
-                    SetEvent(stream.ready_event.value);
-                }
+                if (!stream.opened)
+                    stream.startup_error = std::current_exception();
             }
         }
 
@@ -254,58 +248,35 @@ namespace alia::detail {
             stream->user = desc.user;
             stream->render = render;
             stream->capture = capture;
-            if (!stream->command_event.value || !stream->ready_event.value || !stream->audio_event.value ||
-                !stream->exit_event.value)
-                return nullptr;
-            stream->worker = std::thread([ptr = stream.get()] { run_stream(*ptr); });
-            if (WaitForSingleObject(stream->ready_event.value, INFINITE) != WAIT_OBJECT_0 || !stream->opened)
+            if (!stream->worker.command_event.value || !stream->worker.audio_event.value)
+                throw std::runtime_error("WASAPI event creation failed");
+            stream->worker.thread = std::thread([ptr = stream.get()] { run_stream(*ptr); });
+            stream->worker.wait_for_acknowledgement(0);
+            if (stream->startup_error)
+                std::rethrow_exception(stream->startup_error);
+            if (!stream->opened)
                 return nullptr;
             return stream.release();
         }
 
-        void require_control_thread(const wasapi_stream &stream) {
-            if (stream.worker.get_id() == std::this_thread::get_id())
-                throw std::logic_error("audio stream start/stop/destroy is forbidden from its callback");
-        }
-
-        void send_command(wasapi_stream &stream, wasapi_command command) {
-            require_control_thread(stream);
-            if (WaitForSingleObject(stream.exit_event.value, 0) == WAIT_OBJECT_0) {
-                stream.started = false;
-                return;
-            }
-            stream.command.store(command, std::memory_order_release);
-            const HANDLE events[] = {stream.ready_event.value, stream.exit_event.value};
-            if (!SetEvent(stream.command_event.value))
-                throw std::runtime_error("WASAPI worker command failed");
-            const DWORD result = WaitForMultipleObjects(2, events, FALSE, INFINITE);
-            if (result == WAIT_OBJECT_0 + 1)
-                stream.started = false;
-            else if (result != WAIT_OBJECT_0)
-                throw std::runtime_error("WASAPI worker command failed");
-        }
     } // namespace
 
     wasapi_stream::~wasapi_stream() {
-        if (worker.joinable()) {
-            if (worker.get_id() == std::this_thread::get_id())
-                std::terminate();
-            if (opened) {
-                command.store(wasapi_command::quit, std::memory_order_release);
-                SetEvent(command_event.value);
-            }
-            worker.join();
-        }
+        worker.shutdown();
     }
 
     audio_stream_handle *
     wasapi_create_output(audio_context_handle *context, const audio_stream_desc &desc, audio_render_fn callback) {
-        return callback ? create_stream(context, desc, callback, nullptr) : nullptr;
+        if (!callback)
+            throw std::invalid_argument("WASAPI output stream needs a callback");
+        return create_stream(context, desc, callback, nullptr);
     }
 
     audio_stream_handle *
     wasapi_create_input(audio_context_handle *context, const audio_stream_desc &desc, audio_capture_fn callback) {
-        return callback ? create_stream(context, desc, nullptr, callback) : nullptr;
+        if (!callback)
+            throw std::invalid_argument("WASAPI input stream needs a callback");
+        return create_stream(context, desc, nullptr, callback);
     }
 
     void wasapi_destroy_stream(audio_stream_handle *handle) {
@@ -317,13 +288,11 @@ namespace alia::detail {
     }
 
     bool wasapi_start(audio_stream_handle *handle) {
-        auto &stream = *as_wasapi_stream(handle);
-        send_command(stream, wasapi_command::start);
-        return stream.started;
+        return as_wasapi_stream(handle)->worker.send(windows_audio_command::start, "WASAPI");
     }
 
     void wasapi_stop(audio_stream_handle *handle) {
-        send_command(*as_wasapi_stream(handle), wasapi_command::stop);
+        as_wasapi_stream(handle)->worker.send(windows_audio_command::stop, "WASAPI");
     }
 
     audio_stream_state wasapi_state(const audio_stream_handle *handle) {

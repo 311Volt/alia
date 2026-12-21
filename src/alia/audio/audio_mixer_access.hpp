@@ -24,8 +24,6 @@ namespace alia::detail {
     public:
         mixer_voice(mixer_runtime &, mixer_source &, audio_stream_format, float pan);
         ~mixer_voice();
-        mixer_voice(mixer_voice &&) noexcept;
-        mixer_voice &operator=(mixer_voice &&) noexcept;
         mixer_voice(const mixer_voice &) = delete;
         mixer_voice &operator=(const mixer_voice &) = delete;
         void suspend() noexcept;
@@ -33,10 +31,8 @@ namespace alia::detail {
         void reset() noexcept; // Slot must be suspended.
         void set_pan(float) noexcept;
         [[nodiscard]] bool output_failed() const;
-        [[nodiscard]] audio_stream_format mix_format() const;
 
     private:
-        void detach() noexcept;
         mixer_runtime *mixer_ = nullptr;
         mixer_slot *slot_ = nullptr;
     };

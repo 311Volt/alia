@@ -27,7 +27,7 @@ namespace alia {
         audio_context &operator=(audio_context &&) noexcept;
         audio_context(const audio_context &) = delete;
         audio_context &operator=(const audio_context &) = delete;
-        static audio_context create(audio_backend pref = audio_backend::auto_, const audio_context_config & = {});
+        static audio_context create(audio_backend pref = audio_backend::auto_);
 
         [[nodiscard]] bool valid() const noexcept {
             return handle_ != nullptr;

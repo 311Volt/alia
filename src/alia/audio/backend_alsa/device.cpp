@@ -2,8 +2,10 @@
 #ifdef ALIA_COMPILE_AUDIO_BACKEND_ALSA
 #include "../channel_layout.hpp"
 #include <algorithm>
+#include <cerrno>
 #include <cstdlib>
 #include <limits>
+#include <system_error>
 
 namespace alia::detail {
     namespace {
@@ -39,7 +41,7 @@ namespace alia::detail {
 
         audio_stream_format preferred_format(audio_direction direction, std::string_view id) {
             alsa_pcm_ptr pcm;
-            if (!alsa_open(direction, id, pcm))
+            if (alsa_open(direction, id, pcm) < 0)
                 return {};
             snd_pcm_hw_params_t *params;
             snd_pcm_hw_params_alloca(&params);
@@ -60,7 +62,8 @@ namespace alia::detail {
                 std::array<unsigned, 8> map{};
                 const audio_stream_format format{{point, static_cast<int>(channels)}, static_cast<int>(rate)};
                 if (alsa_configure(pcm.get(), format, 0, properties, capacity) &&
-                    alsa_channel_map(pcm.get(), format.frame.channels, map))
+                    alsa_channel_map(pcm.get(), format.frame.channels, map) &&
+                    snd_pcm_poll_descriptors_count(pcm.get()) > 0)
                     return format;
                 snd_pcm_hw_free(pcm.get());
             }
@@ -89,20 +92,24 @@ namespace alia::detail {
         return SND_PCM_FORMAT_UNKNOWN;
     }
 
-    bool alsa_open(audio_direction direction, std::string_view id, alsa_pcm_ptr &pcm) {
+    int alsa_open(audio_direction direction, std::string_view id, alsa_pcm_ptr &pcm) {
         if (id.find('\0') != std::string_view::npos)
-            return false;
+            return -EINVAL;
         const std::string name(id.empty() ? "default" : id);
         snd_pcm_t *raw = nullptr;
-        if (snd_pcm_open(
-                &raw,
-                name.c_str(),
-                direction == audio_direction::output ? SND_PCM_STREAM_PLAYBACK : SND_PCM_STREAM_CAPTURE,
-                SND_PCM_NONBLOCK
-            ) < 0)
-            return false;
-        pcm.reset(raw);
-        return true;
+        const auto status = snd_pcm_open(
+            &raw, name.c_str(),
+            direction == audio_direction::output ? SND_PCM_STREAM_PLAYBACK : SND_PCM_STREAM_CAPTURE,
+            SND_PCM_NONBLOCK
+        );
+        if (status >= 0)
+            pcm.reset(raw);
+        return status;
+    }
+
+    void alsa_check(int status, const char *operation) {
+        if (status < 0)
+            throw std::system_error(-status, std::generic_category(), operation);
     }
 
     bool alsa_configure(
@@ -111,46 +118,65 @@ namespace alia::detail {
     ) {
         const auto point = alsa_point_format(format.frame.point);
         if (point == SND_PCM_FORMAT_UNKNOWN || format.sample_rate <= 0 || format.frame.channels <= 0 ||
-            format.frame.channels > 8 || period_hint < 0)
+            format.frame.channels > 8)
             return false;
+        if (period_hint < 0)
+            throw std::invalid_argument("invalid ALSA stream period");
+        auto accepts = [](int status, const char *operation) {
+            if (status == -EINVAL || status == -ENOTSUP)
+                return false;
+            alsa_check(status, operation);
+            return true;
+        };
         snd_pcm_hw_params_t *hw;
         snd_pcm_hw_params_alloca(&hw);
-        if (snd_pcm_hw_params_any(pcm, hw) < 0 ||
-            snd_pcm_hw_params_set_access(pcm, hw, SND_PCM_ACCESS_RW_INTERLEAVED) < 0 ||
-            snd_pcm_hw_params_set_format(pcm, hw, point) < 0 ||
-            snd_pcm_hw_params_set_channels(pcm, hw, static_cast<unsigned>(format.frame.channels)) < 0 ||
-            snd_pcm_hw_params_set_rate(pcm, hw, static_cast<unsigned>(format.sample_rate), 0) < 0)
+        alsa_check(snd_pcm_hw_params_any(pcm, hw), "ALSA hardware parameter lookup");
+        if (!accepts(snd_pcm_hw_params_set_access(pcm, hw, SND_PCM_ACCESS_RW_INTERLEAVED), "ALSA access mode setup") ||
+            !accepts(snd_pcm_hw_params_set_format(pcm, hw, point), "ALSA sample format setup") ||
+            !accepts(
+                snd_pcm_hw_params_set_channels(pcm, hw, static_cast<unsigned>(format.frame.channels)),
+                "ALSA channel count setup"
+            ) ||
+            !accepts(
+                snd_pcm_hw_params_set_rate(pcm, hw, static_cast<unsigned>(format.sample_rate), 0),
+                "ALSA sample rate setup"
+            ))
             return false;
         snd_pcm_uframes_t period = period_hint ? period_hint : (std::max)(1, format.sample_rate / 100);
         int dir = 0;
-        if (snd_pcm_hw_params_set_period_size_near(pcm, hw, &period, &dir) < 0 || !period ||
+        if (!accepts(snd_pcm_hw_params_set_period_size_near(pcm, hw, &period, &dir), "ALSA period setup") || !period ||
             period > static_cast<snd_pcm_uframes_t>((std::numeric_limits<int>::max)()))
             return false;
         capacity = static_cast<snd_pcm_uframes_t>(
             (std::min)(std::uint64_t(period) * 4, std::uint64_t((std::numeric_limits<int>::max)()))
         );
-        if (snd_pcm_hw_params_set_buffer_size_near(pcm, hw, &capacity) < 0 || snd_pcm_hw_params(pcm, hw) < 0 ||
-            snd_pcm_get_params(pcm, &capacity, &period) < 0 || snd_pcm_poll_descriptors_count(pcm) <= 0 || !period ||
-            capacity < period || capacity > static_cast<snd_pcm_uframes_t>((std::numeric_limits<int>::max)()))
+        if (!accepts(snd_pcm_hw_params_set_buffer_size_near(pcm, hw, &capacity), "ALSA buffer size setup") ||
+            !accepts(snd_pcm_hw_params(pcm, hw), "ALSA hardware configuration"))
             return false;
+        alsa_check(snd_pcm_get_params(pcm, &capacity, &period), "ALSA buffer properties lookup");
+        if (!period || capacity < period ||
+            capacity > static_cast<snd_pcm_uframes_t>((std::numeric_limits<int>::max)()))
+            throw std::system_error(EIO, std::generic_category(), "ALSA returned invalid buffer properties");
         // Only the period and buffer size may be negotiated. Check the final
         // configuration explicitly; never accept a nearest rate or encoding.
         unsigned rate = 0, channels = 0;
         snd_pcm_format_t actual;
-        if (snd_pcm_hw_params_current(pcm, hw) < 0 || snd_pcm_hw_params_get_format(hw, &actual) < 0 ||
-            actual != point || snd_pcm_hw_params_get_channels(hw, &channels) < 0 ||
-            channels != static_cast<unsigned>(format.frame.channels) ||
-            snd_pcm_hw_params_get_rate(hw, &rate, &dir) < 0 || rate != static_cast<unsigned>(format.sample_rate) ||
-            dir != 0)
+        alsa_check(snd_pcm_hw_params_current(pcm, hw), "ALSA hardware properties lookup");
+        alsa_check(snd_pcm_hw_params_get_format(hw, &actual), "ALSA sample format lookup");
+        alsa_check(snd_pcm_hw_params_get_channels(hw, &channels), "ALSA channel count lookup");
+        alsa_check(snd_pcm_hw_params_get_rate(hw, &rate, &dir), "ALSA sample rate lookup");
+        if (actual != point || channels != static_cast<unsigned>(format.frame.channels) ||
+            rate != static_cast<unsigned>(format.sample_rate) || dir != 0)
             return false;
         snd_pcm_sw_params_t *sw;
         snd_pcm_sw_params_alloca(&sw);
         snd_pcm_uframes_t boundary = 0;
-        if (snd_pcm_sw_params_current(pcm, sw) < 0 || snd_pcm_sw_params_get_boundary(sw, &boundary) < 0 ||
-            snd_pcm_sw_params_set_avail_min(pcm, sw, period) < 0 ||
-            snd_pcm_sw_params_set_start_threshold(pcm, sw, boundary) < 0 ||
-            snd_pcm_sw_params_set_stop_threshold(pcm, sw, capacity) < 0 || snd_pcm_sw_params(pcm, sw) < 0)
-            return false;
+        alsa_check(snd_pcm_sw_params_current(pcm, sw), "ALSA software parameter lookup");
+        alsa_check(snd_pcm_sw_params_get_boundary(sw, &boundary), "ALSA buffer boundary lookup");
+        alsa_check(snd_pcm_sw_params_set_avail_min(pcm, sw, period), "ALSA wake threshold setup");
+        alsa_check(snd_pcm_sw_params_set_start_threshold(pcm, sw, boundary), "ALSA start threshold setup");
+        alsa_check(snd_pcm_sw_params_set_stop_threshold(pcm, sw, capacity), "ALSA stop threshold setup");
+        alsa_check(snd_pcm_sw_params(pcm, sw), "ALSA software configuration");
         properties = {
             format, static_cast<int>(period), static_cast<int>(period), double(capacity) / format.sample_rate
         };
@@ -185,31 +211,28 @@ namespace alia::detail {
         return true;
     }
 
-    bool alsa_format_supported(
-        audio_context_handle *, audio_direction direction, std::string_view id, const audio_stream_format &format
-    ) {
-        alsa_pcm_ptr pcm;
-        audio_stream_properties properties;
-        snd_pcm_uframes_t capacity = 0;
-        std::array<unsigned, 8> map{};
-        return alsa_open(direction, id, pcm) && alsa_configure(pcm.get(), format, 0, properties, capacity) &&
-               alsa_channel_map(pcm.get(), format.frame.channels, map);
-    }
-
-    std::vector<audio_device_info> alsa_enumerate_devices(audio_context_handle *, audio_direction direction) {
+    std::vector<audio_device_info>
+    alsa_enumerate_devices(audio_context_handle *, audio_direction direction, audio_device_scope scope) {
         std::vector<audio_device_info> result;
         auto add = [&](std::string id, std::string name) {
             if (id.empty() || id == "null" ||
                 std::any_of(result.begin(), result.end(), [&](const auto &d) { return d.id == id; }))
                 return;
-            const auto preferred = preferred_format(direction, id);
+            audio_stream_format preferred;
+            try {
+                preferred = preferred_format(direction, id);
+            } catch (const std::system_error &) {
+                return; // Endpoint disappeared or could not be configured.
+            }
             if (!preferred.sample_rate)
                 return;
             std::replace(name.begin(), name.end(), '\n', ' ');
             const bool is_default = id == "default";
-            result.push_back({std::move(id), std::move(name), direction, is_default, preferred});
+            result.push_back({std::move(id), std::move(name), is_default, preferred});
         };
         add("default", direction == audio_direction::output ? "Default ALSA playback" : "Default ALSA capture");
+        if (scope == audio_device_scope::default_only)
+            return result;
         void **raw = nullptr;
         if (snd_device_name_hint(-1, "pcm", &raw) < 0)
             return result;

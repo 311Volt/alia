@@ -11,7 +11,9 @@ namespace alia {
         std::optional<audio_output_device> device;
         int sample_rate = 0;       // Zero chooses the endpoint's preferred rate. Streams never resample.
         int period_frames = 0;     // Hint; properties() reports the actual period.
-        bool exact_format = false; // Throw rather than converting point/channel formats in L3.
+        // Fallback tries the requested channel count, then mono (or multiple
+        // channels for mono requests). Set true to require the exact format.
+        bool exact_format = false;
     };
 
     struct input_stream_config {
@@ -23,8 +25,6 @@ namespace alia {
 
     namespace detail {
         struct stream_runtime;
-        std::vector<sample_frame_format>
-        audio_format_fallbacks(sample_frame_format requested, sample_frame_format preferred);
     } // namespace detail
 
     /// A stopped, move-only output stream. The context must outlive it. Callback

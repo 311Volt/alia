@@ -3,7 +3,7 @@
 
 namespace alia {
     namespace {
-        created_audio_context create_mme_context(const audio_context_config &) {
+        created_audio_context create_mme_context() {
             auto context = std::make_unique<detail::mme_context>();
             audio_backend_interface ops;
             ops.id = audio_backend::mme;
@@ -14,7 +14,6 @@ namespace alia {
                 return {};
             ops.destroy_context.operation = [](audio_context_handle *p) { delete detail::as_mme_context(p); };
             ops.enumerate_devices.operation = detail::mme_enumerate_devices;
-            ops.stream_format_supported.operation = detail::mme_format_supported;
             if (ops.caps.has_output)
                 ops.create_output_stream.operation = detail::mme_create_output;
             else
@@ -33,8 +32,8 @@ namespace alia {
         }
     } // namespace
 
-    void register_mme_audio_backend() {
-        register_audio_backend({audio_backend::mme, create_mme_context});
+    audio_backend_factory mme_audio_backend_factory() {
+        return {audio_backend::mme, create_mme_context};
     }
 } // namespace alia
 #endif

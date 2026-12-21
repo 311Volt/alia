@@ -1,9 +1,10 @@
 #include "audio_stream.hpp"
 #include "sample_conversions.hpp"
 #include <atomic>
+#include <vector>
 
 namespace alia::detail {
-    std::vector<sample_frame_format>
+    static std::vector<sample_frame_format>
     audio_format_fallbacks(sample_frame_format requested, sample_frame_format preferred) {
         std::vector<sample_frame_format> result;
         auto add = [&](sample_frame_format format) {
@@ -29,10 +30,8 @@ namespace alia::detail {
         std::atomic<bool> callback_failed{false};
 
         ~stream_runtime() {
-            if (handle) {
-                backend->stream_stop(handle);
+            if (handle)
                 backend->destroy_stream(handle);
-            }
         }
 
         static void
@@ -43,13 +42,13 @@ namespace alia::detail {
                 self.callback_failed.store(true, std::memory_order_release);
                 return;
             }
-            silence_audio_bytes(frames, count, device_format);
-            if (self.callback_failed.load(std::memory_order_acquire))
+            if (self.callback_failed.load(std::memory_order_acquire)) {
+                silence_audio_bytes(frames, count, device_format);
                 return;
+            }
             try {
                 auto *target = self.convert ? self.scratch.get() : frames;
-                if (self.convert)
-                    silence_audio_bytes(target, count, self.user_properties.format.frame);
+                silence_audio_bytes(target, count, self.user_properties.format.frame);
                 self.render(
                     {self.user_properties.format.frame,
                      self.user_properties.format.sample_rate,
@@ -112,7 +111,19 @@ namespace alia::detail {
         if (config.sample_rate < 0 || config.period_frames < 0)
             throw std::invalid_argument("invalid audio stream configuration");
         constexpr bool output = std::same_as<Config, output_stream_config>;
-        const auto direction = output ? audio_direction::output : audio_direction::input;
+        const auto &backend = *context.backend();
+        const auto create = [&] {
+            if constexpr (output)
+                return backend.create_output_stream.get_or_throw();
+            else
+                return backend.create_input_stream.get_or_throw();
+        }();
+        constexpr auto callback = [] {
+            if constexpr (output)
+                return &stream_runtime::render_callback;
+            else
+                return &stream_runtime::capture_callback;
+        }();
         auto device = config.device;
         if (!device) {
             if constexpr (output)
@@ -126,43 +137,14 @@ namespace alia::detail {
         if (rate <= 0)
             throw std::invalid_argument("audio sample rate must be positive");
         auto runtime = std::make_unique<stream_runtime>();
-        runtime->backend = context.backend();
+        runtime->backend = &backend;
         runtime->render = std::move(render);
         runtime->capture = std::move(capture);
-        auto &backend = *runtime->backend;
-        if constexpr (output)
-            (void)backend.create_output_stream.get_or_throw();
-        else
-            (void)backend.create_input_stream.get_or_throw();
-        std::vector<sample_frame_format> candidates{requested};
-        if (!config.exact_format) {
-            auto fallbacks = audio_format_fallbacks(requested, device->preferred.frame);
-            candidates.insert(candidates.end(), fallbacks.begin(), fallbacks.end());
-        }
-        for (auto candidate : candidates) {
-            audio_conversion_fn convert = nullptr;
-            if (candidate != requested) {
-                try {
-                    convert = output ? select_audio_conversion(candidate, requested)
-                                     : select_audio_conversion(requested, candidate);
-                } catch (const std::invalid_argument &) {
-                    continue;
-                }
-            }
+        auto try_open = [&](sample_frame_format candidate, audio_conversion_fn convert) {
             const audio_stream_desc desc{device->id, {candidate, rate}, config.period_frames, runtime.get()};
-            if (!backend.stream_format_supported(context.handle(), direction, device->id, desc.format))
-                continue;
-            audio_stream_handle *handle;
-            if constexpr (output)
-                handle = backend.create_output_stream.get_or_throw()(
-                    context.handle(), desc, &stream_runtime::render_callback
-                );
-            else
-                handle = backend.create_input_stream.get_or_throw()(
-                    context.handle(), desc, &stream_runtime::capture_callback
-                );
+            auto *handle = create(context.handle(), desc, callback);
             if (!handle)
-                continue;
+                return false;
             runtime->handle = handle;
             const auto props = backend.stream_properties(handle);
             if (props.format != desc.format || props.max_callback_frames <= 0 || props.period_frames <= 0)
@@ -173,12 +155,27 @@ namespace alia::detail {
             if (convert)
                 runtime->scratch =
                     std::make_unique<std::byte[]>(audio_byte_count(requested, props.max_callback_frames));
+            return true;
+        };
+        if (try_open(requested, nullptr))
             return runtime;
+        if (!config.exact_format) {
+            for (auto candidate : audio_format_fallbacks(requested, device->preferred.frame)) {
+                audio_conversion_fn convert;
+                try {
+                    convert = output ? select_audio_conversion(candidate, requested)
+                                     : select_audio_conversion(requested, candidate);
+                } catch (const std::invalid_argument &) {
+                    continue;
+                }
+                if (try_open(candidate, convert))
+                    return runtime;
+            }
         }
         throw std::runtime_error(
             "cannot open audio stream on '" + device->name + "' at " + std::to_string(rate) +
             " Hz (device preferred rate: " + std::to_string(device->preferred.sample_rate) +
-            " Hz); no supported callback format, and L3 resampling is unavailable"
+            " Hz); no supported callback format at the requested rate"
         );
     }
 

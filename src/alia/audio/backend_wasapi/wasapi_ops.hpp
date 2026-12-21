@@ -18,9 +18,10 @@
 #include <propsys.h>
 
 #include "../audio_backend_interface.hpp"
+#include "../windows_audio_worker.hpp"
 #include <atomic>
+#include <exception>
 #include <memory>
-#include <thread>
 #include <utility>
 
 namespace alia::detail {
@@ -87,21 +88,6 @@ namespace alia::detail {
     template <class T>
     using wasapi_task_ptr = std::unique_ptr<T, wasapi_task_free>;
 
-    struct wasapi_event {
-        HANDLE value = nullptr;
-
-        explicit wasapi_event(bool manual = false) : value(CreateEventW(nullptr, manual, FALSE, nullptr)) {
-        }
-
-        ~wasapi_event() {
-            if (value)
-                CloseHandle(value);
-        }
-
-        wasapi_event(const wasapi_event &) = delete;
-        wasapi_event &operator=(const wasapi_event &) = delete;
-    };
-
     // Local GUIDs avoid imports from uuid, ksuser, or propsys.
     inline constexpr GUID wasapi_enumerator_class{
         0xbcde0395, 0xe52f, 0x467c, {0x8e, 0x3d, 0xc4, 0x57, 0x92, 0x91, 0x69, 0x2e}
@@ -129,7 +115,6 @@ namespace alia::detail {
     inline constexpr PROPERTYKEY wasapi_friendly_name{
         {0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14
     };
-
     struct wasapi_context : audio_context_handle {
         HMODULE avrt = nullptr;
         HANDLE(WINAPI *set_mm_thread)(LPCWSTR, LPDWORD) = nullptr;
@@ -140,15 +125,9 @@ namespace alia::detail {
                 FreeLibrary(avrt);
         }
     };
-    enum class wasapi_command {
-        none,
-        start,
-        stop,
-        quit
-    };
 
     // Shared-mode, event-driven stream. Its worker thread owns an MTA apartment
-    // and every COM object; control calls reach it through command/ready events.
+    // and every COM object; control calls reach it through the worker command event.
     // The worker registers with MMCSS when the context loaded avrt.dll.
     struct wasapi_stream : audio_stream_handle {
         wasapi_context *context = nullptr;
@@ -159,13 +138,11 @@ namespace alia::detail {
         void *user = nullptr;
         audio_render_fn render = nullptr;
         audio_capture_fn capture = nullptr;
-        wasapi_event command_event, ready_event, audio_event;
-        wasapi_event exit_event{true};
-        std::atomic<wasapi_command> command{wasapi_command::none};
+        windows_audio_worker worker;
         std::atomic<audio_stream_state> state{audio_stream_state::stopped};
         std::atomic<std::int64_t> position{0};
-        bool opened = false, started = false; // Published through ready_event.
-        std::thread worker;
+        bool opened = false; // Published through the worker acknowledgement.
+        std::exception_ptr startup_error;
         ~wasapi_stream();
     };
 
@@ -181,13 +158,11 @@ namespace alia::detail {
         return static_cast<const wasapi_stream *>(p);
     }
 
-    bool wasapi_enumerator(wasapi_com_ptr<IMMDeviceEnumerator> &);
+    HRESULT wasapi_enumerator(wasapi_com_ptr<IMMDeviceEnumerator> &);
     bool wasapi_endpoint(IMMDeviceEnumerator *, audio_direction, std::string_view, wasapi_com_ptr<IMMDevice> &);
     bool wasapi_wave_format(const audio_stream_format &, WAVEFORMATEXTENSIBLE &);
     bool wasapi_initialize(IMMDevice *, const audio_stream_format &, int period_frames, wasapi_com_ptr<IAudioClient> &);
-    std::vector<audio_device_info> wasapi_enumerate_devices(audio_context_handle *, audio_direction);
-    bool
-    wasapi_format_supported(audio_context_handle *, audio_direction, std::string_view, const audio_stream_format &);
+    std::vector<audio_device_info> wasapi_enumerate_devices(audio_context_handle *, audio_direction, audio_device_scope);
     audio_stream_handle *wasapi_create_output(audio_context_handle *, const audio_stream_desc &, audio_render_fn);
     audio_stream_handle *wasapi_create_input(audio_context_handle *, const audio_stream_desc &, audio_capture_fn);
     void wasapi_destroy_stream(audio_stream_handle *);

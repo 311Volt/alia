@@ -126,7 +126,9 @@ namespace alia::detail {
             while (!quitting) {
                 auto *descriptors = running ? stream.poll_descriptors.data() : &stream.poll_descriptors.back();
                 const auto count = running ? stream.poll_descriptors.size() : std::size_t(1);
-                const int polled = poll(descriptors, static_cast<nfds_t>(count), running ? 1000 : -1);
+                // Check pending commands after a timeout even when stopped,
+                // so a failed eventfd write cannot strand a joining owner.
+                const int polled = poll(descriptors, static_cast<nfds_t>(count), 1000);
                 if (polled < 0) {
                     if (errno == EINTR)
                         continue;
@@ -269,8 +271,10 @@ namespace alia::detail {
                 return;
             }
             stream.command.store(command, std::memory_order_release);
-            if (!wake_worker(stream))
+            if (!wake_worker(stream)) {
+                stream.command.compare_exchange_strong(command, alsa_command::none, std::memory_order_relaxed);
                 throw std::runtime_error("ALSA worker command failed");
+            }
             while (stream.acknowledgement.load(std::memory_order_acquire) == previous)
                 stream.acknowledgement.wait(previous, std::memory_order_acquire);
             if (stream.exited.load(std::memory_order_acquire))
@@ -278,19 +282,15 @@ namespace alia::detail {
         }
 
         audio_stream_handle *create_stream(
-            audio_context_handle *context, const audio_stream_desc &desc, audio_render_fn render,
-            audio_capture_fn capture
+            const audio_stream_desc &desc, audio_render_fn render, audio_capture_fn capture
         ) {
-            if (desc.period_frames < 0)
-                return nullptr;
             auto stream = std::make_unique<alsa_stream>();
-            stream->context = as_alsa_context(context);
             stream->direction = render ? audio_direction::output : audio_direction::input;
             stream->user = desc.user;
             stream->render = render;
             stream->capture = capture;
-            if (!alsa_open(stream->direction, desc.device_id, stream->pcm) ||
-                !alsa_configure(
+            alsa_check(alsa_open(stream->direction, desc.device_id, stream->pcm), "ALSA PCM open");
+            if (!alsa_configure(
                     stream->pcm.get(), desc.format, desc.period_frames, stream->properties, stream->buffer_frames
                 ) ||
                 !alsa_channel_map(stream->pcm.get(), desc.format.frame.channels, stream->channel_map))
@@ -304,15 +304,18 @@ namespace alia::detail {
                 }
             stream->command_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
             if (stream->command_fd < 0)
-                return nullptr;
+                alsa_check(-errno, "ALSA command event creation");
             const int descriptors = snd_pcm_poll_descriptors_count(stream->pcm.get());
-            if (descriptors <= 0)
-                return nullptr;
+            alsa_check(descriptors, "ALSA PCM poll descriptor count");
+            if (!descriptors)
+                throw std::runtime_error("ALSA PCM did not provide poll descriptors");
             stream->poll_descriptors.resize(static_cast<std::size_t>(descriptors) + 1);
-            if (snd_pcm_poll_descriptors(
-                    stream->pcm.get(), stream->poll_descriptors.data(), static_cast<unsigned>(descriptors)
-                ) != descriptors)
-                return nullptr;
+            const int opened = snd_pcm_poll_descriptors(
+                stream->pcm.get(), stream->poll_descriptors.data(), static_cast<unsigned>(descriptors)
+            );
+            alsa_check(opened, "ALSA PCM poll descriptor setup");
+            if (opened != descriptors)
+                throw std::runtime_error("ALSA PCM poll descriptor count changed during setup");
             stream->poll_descriptors.back() = {stream->command_fd, POLLIN, 0};
             stream->worker = std::thread([ptr = stream.get()] { run_stream(*ptr); });
             return stream.release();
@@ -324,27 +327,30 @@ namespace alia::detail {
             if (worker.get_id() == std::this_thread::get_id())
                 std::terminate();
             command.store(alsa_command::quit, std::memory_order_release);
-            wake_worker(*this);
+            // If signaling fails, the worker observes quit at its next poll
+            // timeout, including when the stream is stopped.
+            (void)wake_worker(*this);
             worker.join();
         }
-        if (pcm)
-            snd_pcm_drop(pcm.get());
         if (command_fd >= 0)
             close(command_fd);
     }
 
     audio_stream_handle *
-    alsa_create_output(audio_context_handle *context, const audio_stream_desc &desc, audio_render_fn callback) {
-        return callback ? create_stream(context, desc, callback, nullptr) : nullptr;
+    alsa_create_output(audio_context_handle *, const audio_stream_desc &desc, audio_render_fn callback) {
+        if (!callback)
+            throw std::invalid_argument("ALSA output stream needs a callback");
+        return create_stream(desc, callback, nullptr);
     }
 
     audio_stream_handle *
-    alsa_create_input(audio_context_handle *context, const audio_stream_desc &desc, audio_capture_fn callback) {
-        return callback ? create_stream(context, desc, nullptr, callback) : nullptr;
+    alsa_create_input(audio_context_handle *, const audio_stream_desc &desc, audio_capture_fn callback) {
+        if (!callback)
+            throw std::invalid_argument("ALSA input stream needs a callback");
+        return create_stream(desc, nullptr, callback);
     }
 
     void alsa_destroy_stream(audio_stream_handle *p) {
-        require_control_thread(*as_alsa_stream(p));
         delete as_alsa_stream(p);
     }
 

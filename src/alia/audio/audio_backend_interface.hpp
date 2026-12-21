@@ -24,6 +24,10 @@ namespace alia {
         output,
         input
     };
+    enum class audio_device_scope {
+        all,
+        default_only
+    };
     enum class audio_stream_state {
         stopped,
         running,
@@ -46,19 +50,14 @@ namespace alia {
 
     struct audio_caps {
         bool has_output = false, has_input = false;
-        /// Zero means endpoint-dependent; stream properties report actual values.
-        int min_period_frames = 0, max_period_frames = 0;
         std::string renderer_name;
     };
-
-    struct audio_context_config {};
 
     struct audio_device_info {
         /// Backend-local endpoint id. MME exposes "default", "out:<index>"
         /// and "in:<index>"; ALSA exposes PCM names such as "default" and
         /// "hw:CARD=PCH,DEV=0". An opened stream retains its selected endpoint.
         std::string id, name;
-        audio_direction direction{};
         bool is_default = false;
         audio_stream_format preferred{};
     };
@@ -93,21 +92,20 @@ namespace alia {
         /// Releases the context; all streams must already have been destroyed.
         backend_op<void(audio_context_handle *)> destroy_context;
         /// Active endpoints and their exact preferred callback formats.
-        backend_op<std::vector<audio_device_info>(audio_context_handle *, audio_direction)> enumerate_devices;
-        /// True only if the exact callback format/rate can be opened. Host-side
-        /// conversion is permitted; a closest match alone is not support.
-        backend_op<
-            bool(audio_context_handle *, audio_direction, std::string_view, const audio_stream_format &)>
-            stream_format_supported;
-        /// Creates a stopped stream, or returns null. Never substitutes a
-        /// format/rate, and never calls the callback before stream_start.
+        /// A default-only query returns at most one record.
+        backend_op<std::vector<audio_device_info>(audio_context_handle *, audio_direction, audio_device_scope)>
+            enumerate_devices;
+        /// Creates a stopped stream at the exact requested format/rate. Returns
+        /// null for an unsupported format and throws on other startup errors.
+        /// Callbacks begin only after stream_start.
         optional_backend_op<audio_stream_handle *(audio_context_handle *, const audio_stream_desc &, audio_render_fn)>
             create_output_stream;
         /// Capture counterpart. A null slot denotes no capture hardware/platform support.
         optional_backend_op<audio_stream_handle *(audio_context_handle *, const audio_stream_desc &, audio_capture_fn)>
             create_input_stream;
         /// Stops and joins the worker before releasing storage. No callbacks
-        /// are active or possible after return; forbidden from a callback.
+        /// are active or possible after return. Must not throw or be called
+        /// from a callback.
         backend_op<void(audio_stream_handle *)> destroy_stream;
         /// Actual callback format, period, maximum buffer size and latency.
         backend_op<audio_stream_properties(const audio_stream_handle *)> stream_properties;
@@ -129,10 +127,11 @@ namespace alia {
 
     struct audio_backend_factory {
         audio_backend id;
-        created_audio_context (*create)(const audio_context_config &);
+        created_audio_context (*create)();
     };
 
-    /// Thread-safe registration; an existing backend id is replaced.
+    /// Thread-safe registration; replaces any existing factory for the id,
+    /// including a compiled default before the first context is created.
     void register_audio_backend(audio_backend_factory);
 } // namespace alia
 #endif
