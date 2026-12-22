@@ -170,36 +170,78 @@ namespace alia {
                 );
             }
 
-            // With no effective framebuffer request, preserve alia's historic
-            // 32-bit color, 24/8 depth-stencil, double-buffered default.
-            if (result.size() == initial_size) {
-                result.insert(
-                    result.end(),
-                    {
-                        WGL_COLOR_BITS_ARB_,
-                        32,
-                        WGL_DEPTH_BITS_ARB_,
-                        24,
-                        WGL_STENCIL_BITS_ARB_,
-                        8,
-                        WGL_DOUBLE_BUFFER_ARB_,
-                        TRUE,
-                    }
-                );
-            }
+            // Whatever the request leaves unspecified keeps alia's default of
+            // 32-bit color, 24/8 depth-stencil and double buffering. Without
+            // this, asking for one attribute could yield, for example, a
+            // single-buffered format.
+            const auto append_default = [&result, initial_size](int attribute, int value) {
+                for (auto i = initial_size; i < result.size(); i += 2) {
+                    if (result[i] == attribute)
+                        return;
+                }
+                result.push_back(attribute);
+                result.push_back(value);
+            };
+            append_default(WGL_COLOR_BITS_ARB_, 32);
+            append_default(WGL_DEPTH_BITS_ARB_, 24);
+            append_default(WGL_STENCIL_BITS_ARB_, 8);
+            append_default(WGL_DOUBLE_BUFFER_ARB_, TRUE);
             result.push_back(0);
             return result;
         }
 
-        int choose_arb_pixel_format(HDC hdc, const framebuffer_config &config, choose_pixel_format_arb_fn choose) {
+        // Sharing contexts whose windows use different pixel formats is
+        // implementation-dependent. Returns null if this one cannot share.
+        HGLRC create_shared_context(HDC hdc, HGLRC root, create_context_attribs_arb_fn create_attribs) {
+            static constexpr int context_attributes[]{0};
+            HGLRC hglrc = create_attribs ? create_attribs(hdc, root, context_attributes) : nullptr;
+            if (hglrc)
+                return hglrc;
+            hglrc = wglCreateContext(hdc);
+            if (hglrc && !wglShareLists(root, hglrc)) {
+                wglDeleteContext(hglrc);
+                return nullptr;
+            }
+            return hglrc;
+        }
+
+        // A window's pixel format can be set only once, so a candidate is
+        // tried on a throwaway window first.
+        bool format_can_share(int format, HGLRC root, create_context_attribs_arb_fn create_attribs) {
+            HWND hwnd = create_ogl_dummy_hwnd();
+            if (!hwnd)
+                return false;
+            HDC hdc = GetDC(hwnd);
+            PIXELFORMATDESCRIPTOR pfd = {};
+            HGLRC hglrc = nullptr;
+            if (hdc && DescribePixelFormat(hdc, format, sizeof(pfd), &pfd) && SetPixelFormat(hdc, format, &pfd))
+                hglrc = create_shared_context(hdc, root, create_attribs);
+            if (hglrc)
+                wglDeleteContext(hglrc);
+            if (hdc)
+                ReleaseDC(hwnd, hdc);
+            DestroyWindow(hwnd);
+            return hglrc != nullptr;
+        }
+
+        // Returns the best match whose context can share with the root. Suggested
+        // options are dropped if no format satisfying them can.
+        int choose_arb_pixel_format(
+            HDC hdc, const framebuffer_config &config, choose_pixel_format_arb_fn choose, HGLRC root,
+            create_context_attribs_arb_fn create_attribs
+        ) {
             for (bool include_suggested : {true, false}) {
                 if (!include_suggested && !any_framebuffer_option_requested(config))
                     break;
                 auto attributes = pixel_format_attributes(config, include_suggested);
-                int format = 0;
+                int formats[64]{};
                 UINT count = 0;
-                if (choose(hdc, attributes.data(), nullptr, 1, &format, &count) && count)
-                    return format;
+                if (!choose(hdc, attributes.data(), nullptr, static_cast<UINT>(std::size(formats)), formats, &count))
+                    continue;
+                for (UINT i = 0; i < (std::min)(count, static_cast<UINT>(std::size(formats))); ++i) {
+                    if (format_can_share(formats[i], root, create_attribs))
+                        return formats[i];
+                }
             }
             return 0;
         }
@@ -385,7 +427,7 @@ namespace alia {
                 return nullptr;
             int format = GetPixelFormat(hdc);
             if (!format) {
-                format = choose_arb ? choose_arb_pixel_format(hdc, desc.framebuffer, choose_arb) : 0;
+                format = choose_arb ? choose_arb_pixel_format(hdc, desc.framebuffer, choose_arb, root->hglrc, create_attribs) : 0;
                 if (!format)
                     format = choose_legacy_pixel_format(hdc, desc.framebuffer);
                 PIXELFORMATDESCRIPTOR pfd = {};
@@ -396,19 +438,10 @@ namespace alia {
                 }
             }
 
-            // Sharing contexts whose windows use different pixel formats is
-            // implementation-dependent, but is supported by mainstream Windows
-            // ICDs. A cross-GPU/ICD incompatibility cleanly fails creation here.
-            static constexpr int context_attributes[]{0};
-            HGLRC hglrc = create_attribs ? create_attribs(hdc, root->hglrc, context_attributes) : nullptr;
+            HGLRC hglrc = create_shared_context(hdc, root->hglrc, create_attribs);
             if (!hglrc) {
-                hglrc = wglCreateContext(hdc);
-                if (!hglrc || !wglShareLists(root->hglrc, hglrc)) {
-                    if (hglrc)
-                        wglDeleteContext(hglrc);
-                    ReleaseDC(hwnd, hdc);
-                    return nullptr;
-                }
+                ReleaseDC(hwnd, hdc);
+                return nullptr;
             }
             if (!wglMakeCurrent(hdc, hglrc)) {
                 wglDeleteContext(hglrc);
