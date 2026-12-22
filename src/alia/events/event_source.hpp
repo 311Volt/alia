@@ -33,9 +33,11 @@ struct source_identity {
 
 // ── Event Source ──────────────────────────────────────────────────────
 
-// Base class for all event sources (displays, keyboard, mouse, etc.).
-// Event sources fire events from potentially different threads.
-// Movable but not copyable.
+/// Something that emits events into the queues registered with it.
+///
+/// Windows and timers provide one, and applications can derive their own. A
+/// source can be moved but not copied, and its registrations move with it. A
+/// moved-from source may only be destroyed or assigned to.
 class event_source {
 private:
     std::unique_ptr<source_identity> identity_;
@@ -45,6 +47,7 @@ private:
     friend struct source_identity;
 
 public:
+    /// Creates a source with no registered queues.
     event_source() : identity_(std::make_unique<source_identity>(this)) {}
 
     // source_identity destructor notifies all queues automatically.
@@ -70,11 +73,16 @@ public:
 
     // ── Emit Event ────────────────────────────────────────────────────
 
-    // Emit an event to all registered queues (copy version)
+    /// Sends a copy of `ev`, stamped with the current time, to every
+    /// registered queue. Does nothing if there is none.
+    ///
+    /// The definition is in `alia/events/event_source_impl.hpp`; include it in
+    /// code that emits.
     template<event TEvent>
     void emit(const TEvent& ev);
 
-    // Emit an event to all registered queues (move version)
+    /// Like the copying overload, but moves from `ev` when exactly one queue is
+    /// registered.
     template<event TEvent>
     void emit(TEvent&& ev);
 };

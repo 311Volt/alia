@@ -1,0 +1,33 @@
+# MrDocs configuration for the API reference. Paths are relative to this file.
+# Build with: cmake -P docs/build_docs.cmake
+source-root: ..
+input:
+  - ../src/alia/events
+file-patterns:
+  - '*.hpp'
+includes:
+  - ../src
+
+# Only the areas documented so far. Extend this and `input` together.
+include-symbols:
+  - alia::event
+  - alia::event_type_id_t
+  - alia::RUNTIME_EVENT_ID_START
+  - alia::get_event_type_id
+  - alia::event_metadata
+  - alia::event_source
+  - alia::event_queue
+  - alia::any_event_handle
+  - alia::any_event_owner
+  - alia::timer
+  - alia::timer_event
+
+generator: html
+multipage: true
+
+warnings: true
+warn-if-undocumented: true
+warn-if-doc-error: true
+warn-broken-ref: true
+warn-no-paramdoc: false
+warn-as-error: true

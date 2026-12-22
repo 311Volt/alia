@@ -21,16 +21,18 @@ struct source_identity; // defined in event_source.hpp
 
 // ── any_event_handle ──────────────────────────────────────────────────
 //
-// Non-owning view of the front event in an event_queue, returned by peek().
-// Valid only while the event remains in the queue (i.e. until the next pop()
-// or clear() on the same queue).
 
+/// Non-owning view of the front event of a queue, returned by
+/// event_queue::peek().
+///
+/// It is valid until that event is removed by pop(), discard() or clear().
 struct any_event_handle {
+    /// Timestamp, source and type ID of the event.
     event_metadata meta;
-    void*          event; ///< pointer to the TEvent payload inside the queue
+    /// The payload inside the queue, or null if the queue was empty.
+    void*          event;
 
-    /// Returns a pointer to the event as TEvent, or nullptr if the type
-    /// does not match.
+    /// Returns the payload if it is an EventT, otherwise null.
     template<alia::event EventT>
     const EventT* get_if() const noexcept {
         if (meta.event_type_id != get_event_type_id<EventT>()) return nullptr;
@@ -40,21 +42,24 @@ struct any_event_handle {
 
 // ── any_event_owner ───────────────────────────────────────────────────
 //
-// Owning handle to a popped event, returned by pop(). The event payload is
-// move-constructed out of the queue into an internal soo_any<80> buffer.
 
+/// An event removed from a queue, returned by event_queue::pop().
+///
+/// It owns the payload, so it stays valid whatever happens to the queue.
 struct any_event_owner {
+    /// Timestamp, source and type ID of the event.
     event_metadata meta;
-    soo_any<80>    event; ///< owns the moved-out TEvent payload
+    /// The payload.
+    soo_any<80>    event;
 
-    /// Returns a pointer to the event as TEvent, or nullptr if the type
-    /// does not match.
+    /// Returns the payload if it is an EventT, otherwise null.
     template<alia::event EventT>
     EventT* get_if() noexcept {
         if (meta.event_type_id != get_event_type_id<EventT>()) return nullptr;
         return static_cast<EventT*>(event.get_ptr_unchecked());
     }
 
+    /// Returns the payload if it is an EventT, otherwise null.
     template<alia::event EventT>
     const EventT* get_if() const noexcept {
         if (meta.event_type_id != get_event_type_id<EventT>()) return nullptr;
@@ -99,8 +104,15 @@ struct queue_receiver {
 
 // ── Event Queue ───────────────────────────────────────────────────────
 
-// Thread-safe event queue for heterogeneous events.
-// Movable but not copyable.
+/// First-in, first-out queue of events of any type.
+///
+/// A queue receives what its registered sources emit. Sources may emit from
+/// other threads while the queue is read. Destroying a queue or a source removes
+/// the registration, but do not destroy or move either while another thread is
+/// using it.
+///
+/// A queue can be moved but not copied. A moved-from queue may only be destroyed
+/// or assigned to.
 class event_queue {
 private:
     std::unique_ptr<queue_receiver> receiver_;
@@ -110,6 +122,7 @@ private:
     friend struct queue_receiver;
 
 public:
+    /// Creates an empty queue with no sources.
     event_queue() : receiver_(std::make_unique<queue_receiver>(this)) {}
 
     // queue_receiver destructor notifies all sources automatically.
@@ -135,16 +148,21 @@ public:
 
     // ── Event Source Registration ─────────────────────────────────────
 
+    /// Starts receiving events that `source` emits from now on. The source must
+    /// not be null. Registering it again has no effect.
     void register_source(event_source* source);
+    /// Stops receiving from `source`. Events already queued remain.
     void unregister_source(event_source* source);
 
     // ── Query ─────────────────────────────────────────────────────────
 
+    /// Returns whether no events are queued.
     [[nodiscard]] bool empty() const noexcept {
         std::lock_guard<std::mutex> lock(receiver_->mutex);
         return receiver_->events.empty();
     }
 
+    /// Returns the number of queued events.
     [[nodiscard]] std::size_t size() const noexcept {
         std::lock_guard<std::mutex> lock(receiver_->mutex);
         return receiver_->events.size();
@@ -152,9 +170,8 @@ public:
 
     // ── Peek ──────────────────────────────────────────────────────────
 
-    // Returns a non-owning view of the front event without removing it.
-    // The returned handle is valid until the next pop() or clear().
-    // Returns an empty handle (null event pointer) if the queue is empty.
+    /// Returns a view of the front event without removing it. If the queue is
+    /// empty, the view's `event` is null and get_if() must not be called.
     [[nodiscard]] any_event_handle peek() const noexcept {
         std::lock_guard<std::mutex> lock(receiver_->mutex);
         if (receiver_->events.empty()) return {};
@@ -164,9 +181,7 @@ public:
 
     // ── Pop ───────────────────────────────────────────────────────────
 
-    // Removes the front event and returns ownership of its payload.
-    // The payload is move-constructed into the returned any_event_owner.
-    // Asserts if the queue is empty.
+    /// Removes the front event and returns it. The queue must not be empty.
     [[nodiscard]] any_event_owner pop() {
         std::lock_guard<std::mutex> lock(receiver_->mutex);
         auto* slot = static_cast<event_slot_base*>(receiver_->events.front());
@@ -178,7 +193,7 @@ public:
         return { meta, std::move(owned) };
     }
 
-    // Discards the front event without returning it.
+    /// Removes the front event, if any.
     void discard() {
         std::lock_guard<std::mutex> lock(receiver_->mutex);
         if (!receiver_->events.empty())
@@ -187,8 +202,12 @@ public:
 
     // ── Wait for Event ────────────────────────────────────────────────
 
-    // Returns true if an event is available, false if timeout occurred.
-    // max_seconds < 0: wait forever; == 0: no wait; > 0: timed wait.
+    /// Blocks until an event is queued or the timeout passes, and returns
+    /// whether one is queued. A negative `max_seconds` waits forever and zero
+    /// does not wait.
+    ///
+    /// This does not pump native window messages: with a window, keep calling
+    /// window::poll().
     [[nodiscard]] bool wait_for_event(double max_seconds = -1.0) {
         auto* rec = receiver_.get();
         std::unique_lock<std::mutex> lock(rec->mutex);
@@ -204,6 +223,7 @@ public:
 
     // ── Clear ─────────────────────────────────────────────────────────
 
+    /// Removes all queued events.
     void clear() {
         std::lock_guard<std::mutex> lock(receiver_->mutex);
         receiver_->events.clear();

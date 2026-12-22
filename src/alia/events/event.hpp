@@ -11,13 +11,18 @@ namespace alia {
 
 // ── Event Type ID ─────────────────────────────────────────────────────
 
+/// Identifies the type of an event at run time.
 using event_type_id_t = std::uint32_t;
 
-// Compile-time event IDs must be less than this threshold
+/// IDs from here up are assigned at run time; fixed IDs must be below it.
 constexpr event_type_id_t RUNTIME_EVENT_ID_START = 0x40000000;
 
 // ── Event Concept ─────────────────────────────────────────────────────
 
+/// A type that can be sent as an event: any aggregate.
+///
+/// Emitting also requires it to be default-constructible, copyable and
+/// assignable.
 template<typename T>
 concept event = std::is_aggregate_v<T>;
 
@@ -27,9 +32,14 @@ class event_source;
 
 // ── Event Metadata ────────────────────────────────────────────────────
 
+/// What a queue records about an event besides its payload.
 struct event_metadata {
+    /// Time of emission in seconds, on the get_time() clock.
     double          timestamp;
+    /// Address the source had when it emitted. Moving or destroying the source
+    /// does not update queued events.
     event_source*   source;
+    /// ID of the payload type, as returned by get_event_type_id().
     event_type_id_t event_type_id;
 };
 
@@ -39,7 +49,7 @@ namespace detail {
     inline std::atomic<event_type_id_t> next_runtime_event_id{RUNTIME_EVENT_ID_START};
 }
 
-// Get event type ID for events with compile-time IDs
+/// Returns the fixed ID an event type declares as `alia_event_type_id`.
 template<event TEvent>
     requires requires { TEvent::alia_event_type_id; }
 constexpr event_type_id_t get_event_type_id() noexcept {
@@ -48,7 +58,9 @@ constexpr event_type_id_t get_event_type_id() noexcept {
     return TEvent::alia_event_type_id;
 }
 
-// Get event type ID for events without compile-time IDs (runtime generation)
+/// Returns the ID of an event type that declares none.
+///
+/// It is assigned on first use and can differ between runs, so do not store it.
 template<event TEvent>
     requires (!requires { TEvent::alia_event_type_id; })
 event_type_id_t get_event_type_id() noexcept {

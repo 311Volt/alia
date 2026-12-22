@@ -51,6 +51,10 @@ compiler's runtime DLLs when building with MinGW. Pass
 Dependency options and pinned versions are documented in [deps/README.md](deps/README.md).
 
 
+# Documentation
+
+See [docs/](docs/README.md).
+
 # Is it for me?
 
 This library is for you if you're looking to:

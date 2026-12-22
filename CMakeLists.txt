@@ -277,6 +277,12 @@ if(ALIA_BUILD_EXAMPLES)
   add_subdirectory("examples")
 endif()
 
+add_custom_target(alia_docs
+    COMMAND ${CMAKE_COMMAND} "-DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/docs"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/docs/build_docs.cmake"
+    USES_TERMINAL
+    VERBATIM)
+
 include(CTest)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
