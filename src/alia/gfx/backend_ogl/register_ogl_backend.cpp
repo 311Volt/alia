@@ -5,6 +5,7 @@
 
 #include <GL/gl.h>
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <cstdio>
 #include <cstdint>
@@ -183,11 +184,11 @@ namespace alia {
 
         if (gl30_or_later || has_generate_mipmap) {
 #ifdef ALIA_COMPILE_PLATFORM_BACKEND_WIN32
-            ogl_s_glGenerateMipmap = reinterpret_cast<PFNGLGENERATEMIPMAPPROC>(wglGetProcAddress("glGenerateMipmap"));
+            ogl_s_glGenerateMipmap = std::bit_cast<PFNGLGENERATEMIPMAPPROC>(wglGetProcAddress("glGenerateMipmap"));
             if (!ogl_s_glGenerateMipmap) {
                 // Try the EXT suffixed version
                 ogl_s_glGenerateMipmap =
-                    reinterpret_cast<PFNGLGENERATEMIPMAPPROC>(wglGetProcAddress("glGenerateMipmapEXT"));
+                    std::bit_cast<PFNGLGENERATEMIPMAPPROC>(wglGetProcAddress("glGenerateMipmapEXT"));
             }
 #endif
         }

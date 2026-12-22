@@ -9,6 +9,7 @@
 #include "ogl_platform.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <iterator>
 #include <vector>
@@ -56,7 +57,7 @@ namespace alia {
             const std::intptr_t value = reinterpret_cast<std::intptr_t>(proc);
             if (value == 0 || value == 1 || value == 2 || value == 3 || value == -1)
                 return nullptr;
-            return reinterpret_cast<T>(proc);
+            return std::bit_cast<T>(proc);
         }
 
         HWND create_ogl_dummy_hwnd() {

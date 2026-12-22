@@ -127,7 +127,7 @@ namespace alia {
 
             glyph_page &add_page() {
                 bitmap blank(page_size, px_gray_u8{0});
-                texture atlas(*device, blank, {.role = texture_role::alpha_mask});
+                texture atlas(*device, blank, {.format = std::nullopt, .role = texture_role::alpha_mask});
 
                 atlas.set_sampler({
                     .min_filter = texture_filter::linear,
@@ -379,7 +379,7 @@ namespace alia {
     }
 
     text_texture create_text_texture(gfx_device &device, const text_bitmap &source, texture_filter filter) {
-        texture mask(device, source.coverage, {.role = texture_role::alpha_mask});
+        texture mask(device, source.coverage, {.format = std::nullopt, .role = texture_role::alpha_mask});
         mask.set_sampler({
             .min_filter = filter,
             .mag_filter = filter,

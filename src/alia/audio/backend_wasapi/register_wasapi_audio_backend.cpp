@@ -1,6 +1,8 @@
 #include "wasapi_ops.hpp"
 #ifdef ALIA_COMPILE_AUDIO_BACKEND_WASAPI
 
+#include <bit>
+
 namespace alia {
     namespace {
         created_audio_context create_wasapi_context() {
@@ -18,10 +20,10 @@ namespace alia {
                 path += L"\\avrt.dll";
                 context->avrt = LoadLibraryW(path.c_str());
                 if (context->avrt) {
-                    context->set_mm_thread = reinterpret_cast<decltype(context->set_mm_thread)>(
+                    context->set_mm_thread = std::bit_cast<decltype(context->set_mm_thread)>(
                         GetProcAddress(context->avrt, "AvSetMmThreadCharacteristicsW")
                     );
-                    context->revert_mm_thread = reinterpret_cast<decltype(context->revert_mm_thread)>(
+                    context->revert_mm_thread = std::bit_cast<decltype(context->revert_mm_thread)>(
                         GetProcAddress(context->avrt, "AvRevertMmThreadCharacteristics")
                     );
                 }

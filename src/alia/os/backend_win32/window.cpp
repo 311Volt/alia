@@ -149,7 +149,8 @@ namespace alia {
         }
 
         RECT monitor_rect(int index) {
-            MONITORINFO info{sizeof(info)};
+            MONITORINFO info{};
+            info.cbSize = sizeof(info);
             if (!GetMonitorInfoW(static_cast<HMONITOR>(detail::win32_monitor_handle(index)), &info))
                 throw std::runtime_error("window: GetMonitorInfoW failed");
             return info.rcMonitor;

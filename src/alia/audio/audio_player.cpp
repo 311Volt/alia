@@ -399,7 +399,7 @@ namespace alia::detail {
     if (eof.load(std::memory_order_acquire) && read == write_index.load(std::memory_order_acquire) &&
         (mode == play_mode::once || (count && !*count)))
         ended = true;
-        return {done, ended, false};
+    return {done, ended, false};
     }
 
     void reader_playback::reset_source(std::size_t frame) {

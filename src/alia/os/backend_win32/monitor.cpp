@@ -9,6 +9,7 @@
 #include "../window.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -68,8 +69,7 @@ namespace alia {
         float monitor_dpi(HMONITOR handle, const wchar_t *device) {
             using get_dpi_for_monitor_fn = HRESULT(WINAPI *)(HMONITOR, int, UINT *, UINT *);
             if (HMODULE shcore = LoadLibraryW(L"Shcore.dll")) {
-                const auto get_dpi =
-                    reinterpret_cast<get_dpi_for_monitor_fn>(GetProcAddress(shcore, "GetDpiForMonitor"));
+                const auto get_dpi = std::bit_cast<get_dpi_for_monitor_fn>(GetProcAddress(shcore, "GetDpiForMonitor"));
                 UINT x = 0, y = 0;
                 const bool ok = get_dpi && SUCCEEDED(get_dpi(handle, 0, &x, &y));
                 FreeLibrary(shcore);

@@ -119,7 +119,7 @@ namespace alia {
         bool mode_applied_ = false;
         bool mode_suspended_ = false;
         bool activation_transition_ = false;
-        WINDOWPLACEMENT saved_placement_{sizeof(WINDOWPLACEMENT)};
+        WINDOWPLACEMENT saved_placement_{};
         window_size_constraints constraints_{};
         bool constraints_enabled_ = false;
         HICON big_icon_ = nullptr;

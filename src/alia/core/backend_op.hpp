@@ -20,6 +20,10 @@ namespace alia {
     /// reason_unsupported explains which.
     template <class R, class... Args>
     struct optional_backend_op<R(Args...)> {
+        optional_backend_op(R (*operation)(Args...) = nullptr, std::optional<std::string> reason = std::nullopt)
+            : operation(operation), reason_unsupported(std::move(reason)) {
+        }
+
         R (*operation)(Args...) = nullptr;
         std::optional<std::string> reason_unsupported;
 

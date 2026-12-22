@@ -396,7 +396,8 @@ namespace alia {
             );
             SendMessage(edit_hwnd, WM_SETFONT, (WPARAM)font, TRUE);
         } else {
-            NONCLIENTMETRICSW ncm = {sizeof(NONCLIENTMETRICSW)};
+            NONCLIENTMETRICSW ncm{};
+            ncm.cbSize = sizeof(ncm);
             if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(NONCLIENTMETRICSW), &ncm, 0)) {
                 font = CreateFontIndirectW(&ncm.lfMessageFont);
                 SendMessage(edit_hwnd, WM_SETFONT, (WPARAM)font, TRUE);
@@ -415,7 +416,8 @@ namespace alia {
         static bool registered = false;
         if (registered)
             return;
-        WNDCLASSEXW wc = {sizeof(WNDCLASSEXW)};
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
         wc.lpfnWndProc = wnd_proc;
         wc.hInstance = GetModuleHandle(nullptr);
         wc.lpszClassName = L"AliaTextLog";
