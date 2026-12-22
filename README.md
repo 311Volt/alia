@@ -31,6 +31,19 @@ The project is in a very early stage. Do NOT use it yet.
  - "Simple by default, powerful when needed" as the primary design principle
  - Flexibility: can be configured to use any combination of compatible backends for each subsystem
 
+# Building
+
+Third-party libraries are pinned as Git submodules and built from their CMake
+projects. Initialize the dependencies before configuring:
+
+```sh
+git submodule update --init --recursive
+cmake -S . -B build
+cmake --build build
+```
+
+Dependency options and pinned versions are documented in [deps/README.md](deps/README.md).
+
 
 # Is it for me?
 

@@ -1,0 +1,6 @@
+alia_dependency_options(GTEST "${ALIA_BUILD_TESTS}")
+if(ALIA_DEP_GTEST_ENABLE)
+  set(INSTALL_GTEST OFF CACHE BOOL "Do not install the bundled GoogleTest" FORCE)
+  set(BUILD_GMOCK OFF CACHE BOOL "Build GoogleTest only" FORCE)
+  alia_add_dependency_project(GTEST "${CMAKE_CURRENT_LIST_DIR}/googletest" googletest)
+endif()

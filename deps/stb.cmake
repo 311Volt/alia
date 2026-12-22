@@ -1,0 +1,10 @@
+alia_dependency_options(STB ON)
+if(ALIA_DEP_STB_ENABLE)
+  alia_dependency_apply_options(STB)
+  if(NOT EXISTS "${CMAKE_CURRENT_LIST_DIR}/stb/stb_image.h" OR
+     NOT EXISTS "${CMAKE_CURRENT_LIST_DIR}/stb/stb_vorbis.c")
+    message(FATAL_ERROR "The stb submodule is missing or not initialized")
+  endif()
+  add_library(alia_dep_stb INTERFACE)
+  target_include_directories(alia_dep_stb SYSTEM INTERFACE "${CMAKE_CURRENT_LIST_DIR}/stb")
+endif()

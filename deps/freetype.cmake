@@ -1,0 +1,13 @@
+alia_dependency_options(FREETYPE ON)
+if(ALIA_DEP_FREETYPE_ENABLE)
+  # Keep FreeType self-contained; these optional codecs are not used by alia.
+  set(FT_DISABLE_ZLIB ON CACHE BOOL "Use FreeType's internal zlib" FORCE)
+  set(FT_DISABLE_BZIP2 ON CACHE BOOL "Disable bzip2-compressed fonts" FORCE)
+  set(FT_DISABLE_PNG ON CACHE BOOL "Disable PNG-compressed font bitmaps" FORCE)
+  set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "Disable HarfBuzz integration" FORCE)
+  set(FT_DISABLE_BROTLI ON CACHE BOOL "Disable WOFF2 support" FORCE)
+  alia_add_dependency_project(FREETYPE "${CMAKE_CURRENT_LIST_DIR}/freetype" freetype)
+  if(NOT TARGET freetype)
+    message(FATAL_ERROR "The FreeType subproject did not define its freetype target")
+  endif()
+endif()

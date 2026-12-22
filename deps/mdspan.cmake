@@ -1,0 +1,12 @@
+alia_dependency_options(MDSPAN "${ALIA_USE_KOKKOS_MDSPAN}")
+if(ALIA_DEP_MDSPAN_ENABLE)
+  set(MDSPAN_ENABLE_TESTS OFF CACHE BOOL "Disable mdspan's own tests" FORCE)
+  set(MDSPAN_ENABLE_EXAMPLES OFF CACHE BOOL "Disable mdspan's examples" FORCE)
+  set(MDSPAN_ENABLE_BENCHMARKS OFF CACHE BOOL "Disable mdspan's benchmarks" FORCE)
+  set(MDSPAN_ENABLE_COMP_BENCH OFF CACHE BOOL "Disable mdspan's compile benchmarks" FORCE)
+  alia_add_dependency_project(MDSPAN "${CMAKE_CURRENT_LIST_DIR}/mdspan" mdspan)
+
+  if(NOT TARGET std::mdspan)
+    message(FATAL_ERROR "The mdspan subproject did not define its std::mdspan target")
+  endif()
+endif()

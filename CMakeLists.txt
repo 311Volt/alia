@@ -1,5 +1,6 @@
-cmake_minimum_required(VERSION 3.10.0)
+cmake_minimum_required(VERSION 3.16)
 project(alia VERSION 0.1.0)
+include(GNUInstallDirs)
 
 if (NOT DEFINED ALIA_MASTER_PROJECT)
 	set(ALIA_MASTER_PROJECT OFF)
@@ -28,17 +29,22 @@ file(GLOB_RECURSE alia_headers CONFIGURE_DEPENDS "src/*.hpp" "src/*.h" "src/*.in
 file(GLOB_RECURSE alia_sources CONFIGURE_DEPENDS "src/*.cpp" "src/*.c")
 
 option(ALIA_STATIC "Build alia as a static library" ON)
+option(ALIA_USE_KOKKOS_MDSPAN "Use Kokkos MDSPAN implementation instead of std::mdspan (for libstdc++ <16 and libc++ <18)" ON)
+option(ALIA_BUILD_EXAMPLES "Build example programs" ON)
+option(ALIA_BUILD_TESTS "Build tests" ON)
+option(ALIA_STATIC_RUNTIME "Statically link the C/C++ runtime (useful with MinGW to avoid DLL mismatch)" OFF)
+
+if(NOT ALIA_MDSPAN_FEATURE_TEST_OK)
+  set(ALIA_USE_KOKKOS_MDSPAN ON)
+endif()
+
+add_subdirectory("deps")
+
 if(ALIA_STATIC)
   add_library(alia STATIC ${alia_headers} ${alia_sources})
 else()
   add_library(alia SHARED ${alia_headers} ${alia_sources})
 endif()
-
-# include("backends.cmake")
-
-option(ALIA_USE_KOKKOS_MDSPAN "Use Kokkos MDSPAN implementation instead of std::mdspan (for libstdc++ <16 and libc++ <18)" ON)
-option(ALIA_BUILD_EXAMPLES "Build example programs" ON)
-option(ALIA_STATIC_RUNTIME "Statically link the C/C++ runtime (useful with MinGW to avoid DLL mismatch)" OFF)
 
 if(ALIA_STATIC_RUNTIME)
   if(MINGW)
@@ -49,31 +55,46 @@ if(ALIA_STATIC_RUNTIME)
   endif()
 endif()
 
-if (NOT ALIA_MDSPAN_FEATURE_TEST_OK)
-  set(ALIA_USE_KOKKOS_MDSPAN ON)
-endif()
-
 if (ALIA_USE_KOKKOS_MDSPAN)
-  find_package(mdspan CONFIG REQUIRED)
-  if(TARGET std::mdspan)
-    target_link_libraries(alia PUBLIC std::mdspan)
-  else()
-    target_link_libraries(alia PUBLIC mdspan::mdspan)
+  if(NOT ALIA_DEP_MDSPAN_ENABLE)
+    message(FATAL_ERROR "ALIA_USE_KOKKOS_MDSPAN requires ALIA_DEP_MDSPAN_ENABLE")
   endif()
+  target_include_directories(alia SYSTEM PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/deps/mdspan/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
   target_compile_definitions(alia PUBLIC ALIA_USE_KOKKOS_MDSPAN)
 endif()
 
-find_package(Freetype REQUIRED)
-target_link_libraries(alia PRIVATE Freetype::Freetype)
+if(NOT ALIA_DEP_FREETYPE_ENABLE)
+  message(FATAL_ERROR "The alia library requires FreeType; set ALIA_DEP_FREETYPE_ENABLE=ON")
+endif()
+target_link_libraries(alia PRIVATE freetype)
+
+if(NOT ALIA_DEP_STB_ENABLE)
+  message(FATAL_ERROR "The alia library requires stb; set ALIA_DEP_STB_ENABLE=ON")
+endif()
+
+if(NOT ALIA_DEP_DR_LIBS_ENABLE)
+  message(FATAL_ERROR "The alia library requires dr_libs; set ALIA_DEP_DR_LIBS_ENABLE=ON")
+endif()
+target_include_directories(alia SYSTEM PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/deps/stb"
+  "${CMAKE_CURRENT_SOURCE_DIR}/deps/dr_libs")
+get_target_property(alia_dr_libs_compile_options dr_libs_interface INTERFACE_COMPILE_OPTIONS)
+get_target_property(alia_dr_libs_compile_definitions dr_libs_interface INTERFACE_COMPILE_DEFINITIONS)
+get_target_property(alia_dr_libs_link_options dr_libs_interface INTERFACE_LINK_OPTIONS)
+if(alia_dr_libs_compile_options)
+  target_compile_options(alia PRIVATE ${alia_dr_libs_compile_options})
+endif()
+if(alia_dr_libs_compile_definitions)
+  target_compile_definitions(alia PRIVATE ${alia_dr_libs_compile_definitions})
+endif()
+if(alia_dr_libs_link_options)
+  target_link_options(alia PRIVATE ${alia_dr_libs_link_options})
+endif()
 
 find_package(Threads REQUIRED)
 target_link_libraries(alia PRIVATE Threads::Threads)
-
-set(ALIA_DR_LIBS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/dr_libs")
-if(NOT EXISTS "${ALIA_DR_LIBS_DIR}/dr_wav.h")
-  message(FATAL_ERROR "dr_libs submodule missing: run 'git submodule update --init external/dr_libs'")
-endif()
-target_include_directories(alia SYSTEM PRIVATE "${ALIA_DR_LIBS_DIR}")
 
 target_include_directories(alia PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
@@ -174,7 +195,6 @@ if(ALIA_COMPILE_AUDIO_BACKEND_ALSA)
   target_link_libraries(alia PRIVATE ${ALSA_LIBRARIES})
 endif()
 
-include(GNUInstallDirs)
 install(TARGETS alia
     EXPORT alia-targets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -205,9 +225,10 @@ include(CTest)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Testing
-option(ALIA_BUILD_TESTS "Build tests" ON)
 if(ALIA_BUILD_TESTS)
   enable_testing()
-  find_package(GTest REQUIRED)
+  if(NOT ALIA_DEP_GTEST_ENABLE)
+    message(FATAL_ERROR "ALIA_BUILD_TESTS requires ALIA_DEP_GTEST_ENABLE")
+  endif()
   add_subdirectory("test")
 endif()

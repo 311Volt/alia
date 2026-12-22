@@ -1,0 +1,17 @@
+alia_dependency_options(DR_LIBS ON)
+if(ALIA_DEP_DR_LIBS_ENABLE)
+  set(DR_LIBS_BUILD_TESTS OFF CACHE BOOL "Disable dr_libs tests" FORCE)
+  set(DR_LIBS_BUILD_FUZZERS OFF CACHE BOOL "Disable dr_libs fuzzers" FORCE)
+  alia_add_dependency_project(DR_LIBS "${CMAKE_CURRENT_LIST_DIR}/dr_libs" dr_libs)
+
+  if(NOT EXISTS "${CMAKE_CURRENT_LIST_DIR}/dr_libs/dr_wav.h")
+    message(FATAL_ERROR "The dr_libs submodule is missing or not initialized")
+  endif()
+  if(NOT TARGET dr_libs_interface)
+    message(FATAL_ERROR "The dr_libs subproject did not define its dr_libs_interface target")
+  endif()
+  add_library(alia_dep_dr_libs INTERFACE)
+  target_include_directories(alia_dep_dr_libs SYSTEM INTERFACE
+      "${CMAKE_CURRENT_LIST_DIR}/dr_libs")
+  target_link_libraries(alia_dep_dr_libs INTERFACE dr_libs_interface)
+endif()
