@@ -1,5 +1,5 @@
-#ifndef ALIA_IO_MOUSE_HPP
-#define ALIA_IO_MOUSE_HPP
+#ifndef ALIA_OS_MOUSE_HPP
+#define ALIA_OS_MOUSE_HPP
 
 #include "../core/vec.hpp"
 #include <cstdint>
@@ -144,4 +144,4 @@ namespace alia {
 
 } // namespace alia
 
-#endif // ALIA_IO_MOUSE_HPP
+#endif // ALIA_OS_MOUSE_HPP

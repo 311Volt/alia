@@ -4,8 +4,8 @@
 #include "../events/event.hpp"
 #include "../core/vec.hpp"
 #include "../core/rect.hpp"
-#include "../io/keycodes.hpp"
-#include "../io/mouse.hpp"
+#include "keycodes.hpp"
+#include "mouse.hpp"
 
 namespace alia {
 

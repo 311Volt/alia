@@ -2,10 +2,10 @@
 #include "mouse_impl.hpp"
 
 #include "../events/event_source_impl.hpp"
-#include "../os/platform.hpp"
-#include "../os/os_context.hpp"
+#include "platform.hpp"
+#include "os_context.hpp"
 #include "../gfx/bitmap/bitmap.hpp"
-#include "../os/window_events.hpp"
+#include "window_events.hpp"
 
 #include <algorithm>
 #include <cstdint>

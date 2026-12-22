@@ -116,7 +116,7 @@ Streams convert point and channel formats in L3 but never resample. Rate convers
 |-------|----------|
 | L1 | Contexts, windows, displays, monitors, clipboard and dialogs |
 | L2 | Typed bitmap views erase to `any_bitmap_view`; text-log formatting erases to text |
-| L3 | Default-context dispatch and closest-mode selection; keyboard and mouse L3 lives in `io/*.cpp` |
+| L3 | Default-context dispatch and closest-mode selection; keyboard and mouse L3 lives in `os/keyboard.cpp` and `os/mouse.cpp` |
 
 ### Threading
 

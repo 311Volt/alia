@@ -1,7 +1,7 @@
 #include "window.hpp"
 #include "os_context.hpp"
 #include "../gfx/bitmap/bitmap.hpp"
-#include "../io/mouse_impl.hpp"
+#include "mouse_impl.hpp"
 #include <utility>
 
 namespace alia {

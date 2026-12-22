@@ -1,5 +1,5 @@
-#ifndef ALIA_IO_KEYCODES_HPP
-#define ALIA_IO_KEYCODES_HPP
+#ifndef ALIA_OS_KEYCODES_HPP
+#define ALIA_OS_KEYCODES_HPP
 
 #include <cstdint>
 
@@ -48,4 +48,4 @@ namespace alia {
 
 } // namespace alia
 
-#endif // ALIA_IO_KEYCODES_HPP
+#endif // ALIA_OS_KEYCODES_HPP

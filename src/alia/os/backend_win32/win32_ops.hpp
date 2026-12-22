@@ -9,7 +9,7 @@
 #endif
 #include <windows.h>
 #include "../os_backend_interface.hpp"
-#include "../../io/mouse_impl.hpp"
+#include "../mouse_impl.hpp"
 #include <string>
 
 namespace alia {

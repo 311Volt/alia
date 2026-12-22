@@ -4,7 +4,7 @@
 #include "alia/gfx/gfx_device.hpp"
 #include "alia/gfx/shader.hpp"
 #include "alia/gfx/texture.hpp"
-#include "alia/io/mouse.hpp"
+#include "alia/os/mouse.hpp"
 #include "alia/os/window.hpp"
 #include "alia/os/terminate.hpp"
 

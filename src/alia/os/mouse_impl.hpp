@@ -1,5 +1,5 @@
-#ifndef ALIA_IO_MOUSE_IMPL_HPP
-#define ALIA_IO_MOUSE_IMPL_HPP
+#ifndef ALIA_OS_MOUSE_IMPL_HPP
+#define ALIA_OS_MOUSE_IMPL_HPP
 
 #include "mouse.hpp"
 #include "../events/event_source.hpp"
@@ -77,4 +77,4 @@ namespace alia {
     } // namespace detail
 } // namespace alia
 
-#endif // ALIA_IO_MOUSE_IMPL_HPP
+#endif // ALIA_OS_MOUSE_IMPL_HPP

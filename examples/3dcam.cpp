@@ -5,7 +5,7 @@
 #include "alia/gfx/gfx_device.hpp"
 #include "alia/gfx/text/font.hpp"
 #include "alia/gfx/texture.hpp"
-#include "alia/io/keyboard.hpp"
+#include "alia/os/keyboard.hpp"
 #include "alia/os/window.hpp"
 #include "alia/os/terminate.hpp"
 

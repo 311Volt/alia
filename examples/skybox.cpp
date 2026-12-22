@@ -6,8 +6,8 @@
 #include "alia/gfx/primitive_renderer.hpp"
 #include "alia/gfx/shader.hpp"
 #include "alia/gfx/text/font.hpp"
-#include "alia/io/keyboard.hpp"
-#include "alia/io/mouse.hpp"
+#include "alia/os/keyboard.hpp"
+#include "alia/os/mouse.hpp"
 #include "alia/os/window.hpp"
 #include "alia/os/terminate.hpp"
 

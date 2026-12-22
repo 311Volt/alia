@@ -1,5 +1,5 @@
-#ifndef ALIA_IO_KEYBOARD_HPP
-#define ALIA_IO_KEYBOARD_HPP
+#ifndef ALIA_OS_KEYBOARD_HPP
+#define ALIA_OS_KEYBOARD_HPP
 
 #include "keycodes.hpp"
 
@@ -87,4 +87,4 @@ namespace alia {
 
 } // namespace alia
 
-#endif // ALIA_IO_KEYBOARD_HPP
+#endif // ALIA_OS_KEYBOARD_HPP

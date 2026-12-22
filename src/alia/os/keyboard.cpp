@@ -1,5 +1,5 @@
 #include "keyboard.hpp"
-#include "../os/os_context.hpp"
+#include "os_context.hpp"
 
 #include <algorithm>
 #include <array>

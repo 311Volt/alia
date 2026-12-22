@@ -20,9 +20,9 @@
 #include "os/os_context.hpp"
 #include "os/terminate.hpp"
 
-#include "io/keycodes.hpp"
-#include "io/keyboard.hpp"
-#include "io/mouse.hpp"
+#include "os/keycodes.hpp"
+#include "os/keyboard.hpp"
+#include "os/mouse.hpp"
 
 namespace alia {
 

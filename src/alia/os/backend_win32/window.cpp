@@ -11,8 +11,8 @@
 #include "../window_events.hpp"
 #include "../../events/event_source_impl.hpp"
 #include "../../gfx/bitmap/bitmap.hpp"
-#include "../../io/keyboard.hpp"
-#include "../../io/mouse_impl.hpp"
+#include "../keyboard.hpp"
+#include "../mouse_impl.hpp"
 
 #include <algorithm>
 #include <cmath>

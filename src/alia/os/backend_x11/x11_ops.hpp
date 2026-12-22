@@ -2,7 +2,7 @@
 #define ALIA_OS_X11_OPS_HPP
 #ifdef ALIA_COMPILE_PLATFORM_BACKEND_X11
 #include "../os_backend_interface.hpp"
-#include "../../io/mouse_impl.hpp"
+#include "../mouse_impl.hpp"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
