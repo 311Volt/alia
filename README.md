@@ -42,6 +42,12 @@ cmake -S . -B build
 cmake --build build
 ```
 
+alia and its dependencies are built as shared libraries by default, and on
+Windows their DLLs are copied next to the example executables, along with the
+compiler's runtime DLLs when building with MinGW. Pass
+`-DALIA_STATIC=ON`, `-DALIA_DEP_FREETYPE_STATIC=ON` or
+`-DALIA_DEP_GTEST_STATIC=ON` for static libraries.
+
 Dependency options and pinned versions are documented in [deps/README.md](deps/README.md).
 
 

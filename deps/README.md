@@ -21,8 +21,8 @@ Each dependency exposes `ALIA_DEP_<NAME>_*` options, where `<NAME>` is one of
   still selects the compiler build configuration for the full build.
 - **`ALIA_DEP_<NAME>_CMAKE_OPTS`** — Semicolon-separated `-DNAME[:TYPE]=VALUE`
   options applied when configuring the dependency.
-- **`ALIA_DEP_FREETYPE_STATIC`**, **`ALIA_DEP_GTEST_STATIC`** (default: `ON`) —
-  Builds FreeType or GoogleTest as a static library. Header-only dependencies
+- **`ALIA_DEP_FREETYPE_STATIC`**, **`ALIA_DEP_GTEST_STATIC`** (default: `OFF`) —
+  Builds FreeType or GoogleTest as a static rather than a shared library. Header-only dependencies
   have no static/shared choice.
 
 ## Pinned versions

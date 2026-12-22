@@ -8,12 +8,23 @@ function(alia_add_example name)
     endif()
     add_executable("alia_example_${name}" "${source}")
     add_dependencies(alia_examples "alia_example_${name}")
+    add_dependencies("alia_example_${name}" alia_example_runtime_files)
     target_link_libraries("alia_example_${name}" PRIVATE alia)
-    add_custom_command(TARGET "alia_example_${name}" POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${CMAKE_CURRENT_SOURCE_DIR}/resources"
-            "$<TARGET_FILE_DIR:alia_example_${name}>/resources")
 endfunction()
+
+# The examples share an output directory, so what they need at run time is copied
+# there once rather than after each link, which races in parallel builds.
+alia_add_runtime_dll_target(alia_example_runtime_files alia freetype)
+set(resources_destination "${CMAKE_CURRENT_BINARY_DIR}")
+get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(multi_config)
+    string(APPEND resources_destination "/$<CONFIG>")
+endif()
+add_custom_command(TARGET alia_example_runtime_files POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources"
+        "${resources_destination}/resources"
+    VERBATIM)
 
 alia_add_example(hello)
 if(WIN32)

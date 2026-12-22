@@ -1,7 +1,11 @@
 alia_dependency_options(GTEST "${ALIA_BUILD_TESTS}")
-alia_dependency_static_option(GTEST ON)
+alia_dependency_static_option(GTEST OFF)
 if(ALIA_DEP_GTEST_ENABLE)
   set(INSTALL_GTEST OFF CACHE BOOL "Do not install the bundled GoogleTest" FORCE)
   set(BUILD_GMOCK OFF CACHE BOOL "Build GoogleTest only" FORCE)
+  # MSVC: GoogleTest defaults to the static CRT, which does not match alia's.
+  if(NOT ALIA_STATIC_RUNTIME)
+    set(gtest_force_shared_crt ON CACHE BOOL "Use the shared CRT in GoogleTest" FORCE)
+  endif()
   alia_add_dependency_project(GTEST "${CMAKE_CURRENT_LIST_DIR}/googletest" googletest)
 endif()

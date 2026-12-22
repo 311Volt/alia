@@ -28,7 +28,7 @@ check_cxx_source_compiles([[
 file(GLOB_RECURSE alia_headers CONFIGURE_DEPENDS "src/*.hpp" "src/*.h" "src/*.inc")
 file(GLOB_RECURSE alia_sources CONFIGURE_DEPENDS "src/*.cpp" "src/*.c")
 
-option(ALIA_STATIC "Build alia as a static library" ON)
+option(ALIA_STATIC "Build alia as a static library" OFF)
 option(ALIA_USE_KOKKOS_MDSPAN "Use Kokkos MDSPAN implementation instead of std::mdspan (for libstdc++ <16 and libc++ <18)" ON)
 option(ALIA_BUILD_EXAMPLES "Build example programs" ON)
 option(ALIA_BUILD_TESTS "Build tests" ON)
@@ -44,6 +44,8 @@ if(ALIA_STATIC)
   add_library(alia STATIC ${alia_headers} ${alia_sources})
 else()
   add_library(alia SHARED ${alia_headers} ${alia_sources})
+  # The sources carry no export annotations, so export everything.
+  set_target_properties(alia PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 endif()
 
 if(ALIA_STATIC_RUNTIME)
@@ -214,6 +216,61 @@ install(EXPORT alia-targets
     NAMESPACE alia::
     DESTINATION lib/cmake/alia
 )
+
+# MinGW links its runtime DLLs dynamically, and whichever copies come first on
+# PATH get loaded, often ones shipped by an unrelated program. Collect the
+# compiler's own, so they can be copied along with the libraries. Toolchains
+# which lack a file (static builds, other exception models) just skip it.
+set(alia_mingw_runtime_dlls "")
+if(MINGW)
+  get_filename_component(alia_compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+  foreach(dll
+      libstdc++-6.dll libgcc_s_seh-1.dll libgcc_s_dw2-1.dll libgcc_s_sjlj-1.dll
+      libc++.dll libunwind.dll libwinpthread-1.dll)
+    # Cross toolchains keep the DLLs in library directories, native ones in bin.
+    execute_process(
+        COMMAND "${CMAKE_CXX_COMPILER}" "-print-file-name=${dll}"
+        OUTPUT_VARIABLE dll_path OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT IS_ABSOLUTE "${dll_path}")
+      set(dll_path "${alia_compiler_dir}/${dll}")
+    endif()
+    if(EXISTS "${dll_path}")
+      list(APPEND alia_mingw_runtime_dlls "${dll_path}")
+    endif()
+  endforeach()
+endif()
+
+# Windows has no rpath, so DLLs have to sit next to the executables that load them.
+# Adds a target which copies the DLLs of the given libraries, and the MinGW
+# runtime, to the output directory of the calling CMakeLists. It runs on every build, so a relinked DLL
+# is never left stale, and copies each file once, so parallel builds do not race.
+function(alia_add_runtime_dll_target name)
+  add_custom_target(${name})
+  if(NOT WIN32)
+    return()
+  endif()
+  set(destination "${CMAKE_CURRENT_BINARY_DIR}")
+  get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+  if(multi_config)
+    string(APPEND destination "/$<CONFIG>")
+  endif()
+  if(alia_mingw_runtime_dlls)
+    add_custom_command(TARGET ${name} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${destination}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${alia_mingw_runtime_dlls} "${destination}"
+        VERBATIM)
+  endif()
+  foreach(library IN LISTS ARGN)
+    get_target_property(library_type ${library} TYPE)
+    if(library_type STREQUAL "SHARED_LIBRARY")
+      add_custom_command(TARGET ${name} POST_BUILD
+          COMMAND ${CMAKE_COMMAND} -E make_directory "${destination}"
+          COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${library}>" "${destination}"
+          VERBATIM)
+      add_dependencies(${name} ${library})
+    endif()
+  endforeach()
+endfunction()
 
 if(ALIA_BUILD_EXAMPLES)
   add_custom_target(alia_examples)

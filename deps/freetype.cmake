@@ -1,5 +1,5 @@
 alia_dependency_options(FREETYPE ON)
-alia_dependency_static_option(FREETYPE ON)
+alia_dependency_static_option(FREETYPE OFF)
 if(ALIA_DEP_FREETYPE_ENABLE)
   # Keep FreeType self-contained; these optional codecs are not used by alia.
   set(FT_DISABLE_ZLIB ON CACHE BOOL "Use FreeType's internal zlib" FORCE)
