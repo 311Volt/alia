@@ -238,10 +238,9 @@ namespace alia {
     }
 
     std::optional<std::string>
-    x11_folder_dialog(os_context_handle *h, const window *parent, const char *title, const char *path) {
+    x11_folder_dialog(os_context_handle *h, const window *parent, const char *title, std::string_view path) {
         file_dialog_options options;
-        if (path)
-            options.initial_path = path;
+        options.initial_path = path;
         auto args = file_arguments(parent, title, options);
         args.push_back("--directory");
         return run_zenity(*as_x11_context(h), std::move(args));

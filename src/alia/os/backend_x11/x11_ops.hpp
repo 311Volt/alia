@@ -190,7 +190,7 @@ namespace alia {
     x11_open_files_dialog(os_context_handle *, const window *, const char *, const file_dialog_options &);
     std::optional<std::string>
     x11_save_file_dialog(os_context_handle *, const window *, const char *, const file_dialog_options &);
-    std::optional<std::string> x11_folder_dialog(os_context_handle *, const window *, const char *, const char *);
+    std::optional<std::string> x11_folder_dialog(os_context_handle *, const window *, const char *, std::string_view);
     os_text_log_handle *x11_create_text_log(os_context_handle *, const char *, bool);
     void x11_draw_text_log(x11_text_log &);
 } // namespace alia

@@ -293,7 +293,7 @@ namespace alia {
     }
 
     std::optional<std::string>
-    win32_show_folder_dialog(os_context_handle *, const window *parent, const char *title, const char *initial_path) {
+    win32_show_folder_dialog(os_context_handle *, const window *parent, const char *title, std::string_view initial_path) {
         com_initializer com;
         IFileOpenDialog *pFileOpen;
         HRESULT hr = CoCreateInstance(
@@ -310,7 +310,7 @@ namespace alia {
         fos |= FOS_PICKFOLDERS;
         pFileOpen->SetOptions(fos);
 
-        if (initial_path && *initial_path) {
+        if (!initial_path.empty()) {
             IShellItem *pItem;
             hr = SHCreateItemFromParsingName(utf8_to_utf16(initial_path).c_str(), nullptr, IID_PPV_ARGS(&pItem));
             if (SUCCEEDED(hr)) {

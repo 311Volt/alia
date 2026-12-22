@@ -83,7 +83,7 @@ struct os_backend_interface {
     optional_backend_op<std::optional<std::string>(os_context_handle *, const window *, const char *, const file_dialog_options &)> open_file_dialog;
     optional_backend_op<std::vector<std::string>(os_context_handle *, const window *, const char *, const file_dialog_options &)> open_files_dialog;
     optional_backend_op<std::optional<std::string>(os_context_handle *, const window *, const char *, const file_dialog_options &)> save_file_dialog;
-    optional_backend_op<std::optional<std::string>(os_context_handle *, const window *, const char *, const char *)> folder_dialog;
+    optional_backend_op<std::optional<std::string>(os_context_handle *, const window *, const char *, std::string_view)> folder_dialog;
     backend_op<message_box_result(os_context_handle *, const char *, const char *, message_box_buttons, message_box_icon, const window *)> message_box;
     backend_op<os_text_log_handle *(os_context_handle *, const char *, bool)> create_text_log;
     backend_op<void(os_text_log_handle *)> destroy_text_log;

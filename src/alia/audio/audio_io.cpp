@@ -1,7 +1,5 @@
 #include "audio_io.hpp"
 #include "audio_codec_file.hpp"
-#include "dr_audio_readers.hpp"
-#include "dr_audio_writers.hpp"
 #include "stb_vorbis_reader.hpp"
 #include "sample_conversions.hpp"
 #include <cctype>
@@ -38,15 +36,8 @@ namespace alia {
             return result;
         }
 
-        std::string path_extension(std::string_view path) {
-            auto ext = detail::audio_file_path(path).extension().u8string();
-            if (!ext.empty() && ext[0] == u8'.')
-                ext.erase(ext.begin());
-            return normalize_ext({reinterpret_cast<const char *>(ext.data()), ext.size()});
-        }
-
         audio_reader_fn find_reader(std::string_view path, std::string_view operation) {
-            const auto ext = path_extension(path);
+            const auto ext = normalize_ext(detail::audio_file_extension(path));
             auto &r = registry();
             std::lock_guard lock(r.mutex);
             const auto it = r.readers.find(ext);
@@ -91,7 +82,7 @@ namespace alia {
     }
 
     void save_audio_clip(const_audio_clip_view clip, std::string_view path) {
-        const auto ext = path_extension(path);
+        const auto ext = normalize_ext(detail::audio_file_extension(path));
         audio_writer_fn writer;
         {
             auto &r = registry();

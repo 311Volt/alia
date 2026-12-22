@@ -33,6 +33,7 @@ struct file_dialog_options {
     bool show_hidden = false;
 };
 
+// File and folder dialog paths are UTF-8.
 // On X11, file and folder dialogs run zenity from PATH; without it they throw
 // unsupported_operation_exception.
 
@@ -61,7 +62,7 @@ struct file_dialog_options {
 [[nodiscard]] std::optional<std::string> show_folder_dialog(
     const window* parent = nullptr,
     const char* title = "Select Folder",
-    const char* initial_path = nullptr
+    std::string_view initial_path = {}
 );
 
 // Message box button configurations

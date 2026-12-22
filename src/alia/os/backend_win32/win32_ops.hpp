@@ -177,7 +177,7 @@ namespace alia {
     std::optional<std::string>
     win32_show_save_file_dialog(os_context_handle *, const window *, const char *, const file_dialog_options &);
     std::optional<std::string>
-    win32_show_folder_dialog(os_context_handle *, const window *, const char *, const char *);
+    win32_show_folder_dialog(os_context_handle *, const window *, const char *, std::string_view);
     message_box_result
     win32_message_box(os_context_handle *, const char *, const char *, message_box_buttons, message_box_icon, const window *);
 

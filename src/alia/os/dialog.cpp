@@ -30,7 +30,7 @@ namespace alia {
         auto c = context_for(p);
         return c.backend->save_file_dialog.get_or_throw()(c.handle, p, t, o);
     }
-    std::optional<std::string> show_folder_dialog(const window *p, const char *t, const char *path) {
+    std::optional<std::string> show_folder_dialog(const window *p, const char *t, std::string_view path) {
         auto c = context_for(p);
         return c.backend->folder_dialog.get_or_throw()(c.handle, p, t, path);
     }

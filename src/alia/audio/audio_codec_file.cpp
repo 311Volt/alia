@@ -5,17 +5,47 @@
 #include <dr_flac.h>
 #include <dr_mp3.h>
 
-#include "dr_audio_readers.hpp"
 #include "audio_codec_file.hpp"
 #include "channel_layout.hpp"
 #include "sample_conversions.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cstring>
+#include <filesystem>
+#include <limits>
+#include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <utility>
 
 namespace alia {
     namespace {
+        std::filesystem::path native_audio_path(std::string_view utf8) {
+            if (utf8.find('\0') != std::string_view::npos)
+                throw std::invalid_argument("audio file path contains a null character");
+#ifdef _WIN32
+            return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
+#else
+            return std::filesystem::path(utf8);
+#endif
+        }
+
+        template <class Narrow, class Wide>
+        auto open_audio_file(std::string_view utf8, Narrow &&narrow, Wide &&wide) {
+            const auto path = native_audio_path(utf8);
+            if constexpr (std::is_same_v<std::filesystem::path::value_type, wchar_t>)
+                return std::forward<Wide>(wide)(path.c_str());
+            else
+                return std::forward<Narrow>(narrow)(path.c_str());
+        }
+
+        template <class T>
+        std::size_t audio_file_frame_count(T count) {
+            if (count > (std::numeric_limits<std::size_t>::max)())
+                throw std::length_error("audio file has too many frames");
+            return static_cast<std::size_t>(count);
+        }
+
         std::runtime_error open_error(std::string_view codec, std::string_view path) {
             return std::runtime_error(
                 "open_audio_reader: " + std::string(codec) + " failed to open '" + std::string(path) + "'"
@@ -130,7 +160,7 @@ namespace alia {
             drwav value{};
 
             explicit wav_file(std::string_view path) {
-                if (!detail::open_audio_file(
+                if (!open_audio_file(
                         path,
                         [&](const char *p) { return drwav_init_file(&value, p, nullptr); },
                         [&](const wchar_t *p) { return drwav_init_file_w(&value, p, nullptr); }
@@ -170,7 +200,7 @@ namespace alia {
                     throw std::runtime_error("open_audio_reader: unsupported WAV encoding");
                 }
                 check_channel_mask("WAV", wav.channels, wav.fmt.channelMask);
-                configure(point, wav.channels, wav.sampleRate, detail::audio_file_frame_count(wav.totalPCMFrameCount));
+                configure(point, wav.channels, wav.sampleRate, audio_file_frame_count(wav.totalPCMFrameCount));
             }
 
         private:
@@ -203,7 +233,7 @@ namespace alia {
                 : file_(nullptr, &drflac_close) {
                 std::uint32_t mask = 0;
                 file_.reset(
-                    detail::open_audio_file(
+                    open_audio_file(
                         path,
                         [&](const char *p) {
                             return drflac_open_file_with_metadata(p, read_flac_channel_mask, &mask, nullptr);
@@ -218,7 +248,7 @@ namespace alia {
                 check_channel_mask("FLAC", file_->channels, mask);
                 std::optional<std::size_t> count;
                 if (file_->totalPCMFrameCount)
-                    count = detail::audio_file_frame_count(file_->totalPCMFrameCount);
+                    count = audio_file_frame_count(file_->totalPCMFrameCount);
                 configure(
                     file_->bitsPerSample <= 16 ? sample_point_formats::s16 : sample_point_formats::s32,
                     file_->channels,
@@ -271,7 +301,7 @@ namespace alia {
             drmp3 value{};
 
             explicit mp3_file(std::string_view path) {
-                if (!detail::open_audio_file(
+                if (!open_audio_file(
                         path,
                         [&](const char *p) { return drmp3_init_file(&value, p, nullptr); },
                         [&](const wchar_t *p) { return drmp3_init_file_w(&value, p, nullptr); }
@@ -305,6 +335,22 @@ namespace alia {
         };
     } // namespace
 
+    std::string detail::audio_file_extension(std::string_view path) {
+        auto ext = native_audio_path(path).extension().u8string();
+        if (ext.starts_with(u8'.'))
+            ext.erase(0, 1);
+        return {ext.begin(), ext.end()};
+    }
+
+    std::FILE *detail::open_audio_stdio_file(std::string_view path) {
+        const auto native = native_audio_path(path);
+#ifdef _WIN32
+        return _wfopen(native.c_str(), L"rb");
+#else
+        return std::fopen(native.c_str(), "rb");
+#endif
+    }
+
     std::unique_ptr<audio_decoder> detail::open_wav(std::string_view path) {
         return std::make_unique<wav_decoder>(path);
     }
@@ -315,5 +361,46 @@ namespace alia {
 
     std::unique_ptr<audio_decoder> detail::open_mp3(std::string_view path) {
         return std::make_unique<mp3_decoder>(path);
+    }
+
+    void detail::write_wav(const_audio_clip_view clip, std::string_view path) {
+        using namespace sample_point_formats;
+        validate_erased_audio_format(clip.format());
+        const auto point = clip.format().point;
+        if (point != u8 && point != s16 && point != s32 && point != f32 && point != f64)
+            throw std::invalid_argument("save_audio_clip: WAV writer does not support this point format");
+        if (clip.sample_rate() <= 0 || clip.format().channels > 65535)
+            throw std::invalid_argument("save_audio_clip: invalid WAV rate or channel count");
+        const auto stride = static_cast<unsigned int>(clip.format().bytes_per_frame());
+        if (stride > 65535 ||
+            static_cast<unsigned int>(clip.sample_rate()) > (std::numeric_limits<drwav_uint32>::max)() / stride)
+            throw std::invalid_argument("save_audio_clip: WAV block size or byte rate is too large");
+        const drwav_data_format format{
+            drwav_container_riff,
+            static_cast<drwav_uint32>(
+                point.encoding == sample_encoding::floating_point ? DR_WAVE_FORMAT_IEEE_FLOAT : DR_WAVE_FORMAT_PCM
+            ),
+            static_cast<drwav_uint32>(clip.format().channels),
+            static_cast<drwav_uint32>(clip.sample_rate()),
+            static_cast<drwav_uint32>(point.bytes * 8)
+        };
+        // RIFF chunk lengths are 32-bit. Never silently wrap a large write.
+        if (clip.bytes().size() > (std::numeric_limits<drwav_uint32>::max)() - 128u)
+            throw std::invalid_argument("save_audio_clip: audio is too large for RIFF WAV");
+        drwav wav{};
+        if (!open_audio_file(
+                path,
+                [&](const char *p) { return drwav_init_file_write(&wav, p, &format, nullptr); },
+                [&](const wchar_t *p) { return drwav_init_file_write_w(&wav, p, &format, nullptr); }
+            ))
+            throw std::runtime_error("save_audio_clip: dr_wav failed to open '" + std::string(path) + "'");
+        const auto written = drwav_write_pcm_frames(&wav, clip.frame_count(), clip.bytes().data());
+        // dr_wav owns this FILE; flush while it is still alive so buffered
+        // I/O errors cannot be hidden by its final close.
+        auto *file = static_cast<FILE *>(wav.pUserData);
+        const bool io_failed = std::fflush(file) != 0 || std::ferror(file) != 0;
+        const auto result = drwav_uninit(&wav);
+        if (written != clip.frame_count() || io_failed || result != DRWAV_SUCCESS)
+            throw std::runtime_error("save_audio_clip: dr_wav failed to write '" + std::string(path) + "'");
     }
 } // namespace alia
