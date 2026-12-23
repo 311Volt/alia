@@ -178,10 +178,19 @@ namespace alia {
     win32_show_save_file_dialog(os_context_handle *, const window *, const char *, const file_dialog_options &);
     std::optional<std::string>
     win32_show_folder_dialog(os_context_handle *, const window *, const char *, std::string_view);
+    std::optional<std::string>
+    win32_show_legacy_open_file_dialog(os_context_handle *, const window *, const char *, const file_dialog_options &);
+    std::vector<std::string>
+    win32_show_legacy_open_files_dialog(os_context_handle *, const window *, const char *, const file_dialog_options &);
+    std::optional<std::string>
+    win32_show_legacy_save_file_dialog(os_context_handle *, const window *, const char *, const file_dialog_options &);
+    std::optional<std::string>
+    win32_show_legacy_folder_dialog(os_context_handle *, const window *, const char *, std::string_view);
     message_box_result
     win32_message_box(os_context_handle *, const char *, const char *, message_box_buttons, message_box_icon, const window *);
 
     namespace detail {
+        bool win32_has_file_dialogs();
         void *win32_monitor_handle(int);
         int win32_monitor_index(void *);
         std::wstring win32_monitor_device_name(int);

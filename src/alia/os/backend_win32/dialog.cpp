@@ -1,53 +1,20 @@
 #ifdef ALIA_COMPILE_PLATFORM_BACKEND_WIN32
 #include "win32_ops.hpp"
+#include "win32_strings.hpp"
 #include "../../events/event_source_impl.hpp"
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <commdlg.h>
 #include <shlobj.h>
-#include <shobjidl.h>
+#include <cwchar>
 #include <stdexcept>
-#include <algorithm>
 
 namespace alia {
+    using detail::utf16_to_utf8;
+    using detail::utf8_to_utf16;
 
     namespace {
-
-        std::wstring utf8_to_utf16(const char *utf8) {
-            if (!utf8 || *utf8 == '\0')
-                return L"";
-            int size = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, nullptr, 0);
-            if (size <= 0)
-                return L"";
-            std::wstring result(size, L'\0');
-            MultiByteToWideChar(CP_UTF8, 0, utf8, -1, &result[0], size);
-            result.pop_back();
-            return result;
-        }
-
-        std::wstring utf8_to_utf16(std::string_view utf8) {
-            if (utf8.empty())
-                return L"";
-            int size = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
-            if (size <= 0)
-                return L"";
-            std::wstring result(size, L'\0');
-            MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), &result[0], size);
-            return result;
-        }
-
-        std::string utf16_to_utf8(const wchar_t *utf16) {
-            if (!utf16 || *utf16 == L'\0')
-                return "";
-            int size = WideCharToMultiByte(CP_UTF8, 0, utf16, -1, nullptr, 0, nullptr, nullptr);
-            if (size <= 0)
-                return "";
-            std::string result(size, '\0');
-            WideCharToMultiByte(CP_UTF8, 0, utf16, -1, &result[0], size, nullptr, nullptr);
-            result.pop_back();
-            return result;
-        }
 
         HWND get_hwnd(const window *parent) {
             if (parent) {
@@ -95,248 +62,134 @@ namespace alia {
         }
     }
 
-    // File Dialog Helper
-    struct com_initializer {
-        HRESULT result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    namespace {
+        struct com_initializer {
+            HRESULT result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
-        ~com_initializer() {
-            if (SUCCEEDED(result))
-                CoUninitialize();
+            ~com_initializer() {
+                if (SUCCEEDED(result))
+                    CoUninitialize();
+            }
+        };
+
+        // "description\0patterns\0...\0"; c_str() supplies the second terminator.
+        std::wstring legacy_filter(const std::vector<file_filter> &filters) {
+            std::wstring result;
+            for (const auto &f : filters) {
+                result += utf8_to_utf16(f.description);
+                result += L'\0';
+                result += utf8_to_utf16(f.patterns);
+                result += L'\0';
+            }
+            return result;
         }
-    };
 
-    std::optional<std::string> win32_show_open_file_dialog(
+        // Runs GetOpenFileNameW or GetSaveFileNameW and returns the raw result buffer, or nothing if the user
+        // cancelled or the dialog failed.
+        std::optional<std::wstring> run_file_name_dialog(
+            decltype(&GetOpenFileNameW) show, const window *parent, const char *title,
+            const file_dialog_options &options, DWORD flags
+        ) {
+            const std::wstring wtitle = utf8_to_utf16(title);
+            const std::wstring filter = legacy_filter(options.filters);
+            const std::wstring directory = utf8_to_utf16(std::string_view(options.initial_path));
+            const std::wstring extension = utf8_to_utf16(std::string_view(options.default_extension));
+            std::wstring buffer(65536, L'\0');
+
+            OPENFILENAMEW ofn{};
+            ofn.lStructSize = sizeof(ofn);
+            ofn.hwndOwner = get_hwnd(parent);
+            ofn.lpstrFilter = filter.empty() ? nullptr : filter.c_str();
+            ofn.lpstrFile = buffer.data();
+            ofn.nMaxFile = static_cast<DWORD>(buffer.size());
+            ofn.lpstrInitialDir = directory.empty() ? nullptr : directory.c_str();
+            ofn.lpstrTitle = wtitle.c_str();
+            ofn.lpstrDefExt = extension.empty() ? nullptr : extension.c_str();
+            ofn.Flags = flags | OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_HIDEREADONLY | OFN_PATHMUSTEXIST;
+            if (options.show_hidden)
+                ofn.Flags |= OFN_FORCESHOWHIDDEN;
+
+            if (!show(&ofn))
+                return std::nullopt;
+            return buffer;
+        }
+
+        int CALLBACK select_initial_folder(HWND hwnd, UINT msg, LPARAM, LPARAM data) {
+            if (msg == BFFM_INITIALIZED && data)
+                SendMessageW(hwnd, BFFM_SETSELECTIONW, TRUE, data);
+            return 0;
+        }
+    } // namespace
+
+    std::optional<std::string> win32_show_legacy_open_file_dialog(
         os_context_handle *, const window *parent, const char *title, const file_dialog_options &options
     ) {
-        com_initializer com;
-        IFileOpenDialog *pFileOpen;
-        HRESULT hr = CoCreateInstance(
-            CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_IFileOpenDialog, reinterpret_cast<void **>(&pFileOpen)
-        );
-
-        if (FAILED(hr))
+        const auto buffer = run_file_name_dialog(GetOpenFileNameW, parent, title, options, OFN_FILEMUSTEXIST);
+        if (!buffer)
             return std::nullopt;
-
-        pFileOpen->SetTitle(utf8_to_utf16(title).c_str());
-
-        if (!options.filters.empty()) {
-            std::vector<COMDLG_FILTERSPEC> specs;
-            std::vector<std::wstring> descriptions;
-            std::vector<std::wstring> patterns;
-            descriptions.reserve(options.filters.size());
-            patterns.reserve(options.filters.size());
-            for (const auto &f : options.filters) {
-                descriptions.push_back(utf8_to_utf16(f.description));
-                patterns.push_back(utf8_to_utf16(f.patterns));
-                specs.push_back({descriptions.back().c_str(), patterns.back().c_str()});
-            }
-            pFileOpen->SetFileTypes(static_cast<UINT>(specs.size()), specs.data());
-        }
-
-        if (!options.initial_path.empty()) {
-            IShellItem *pItem;
-            hr =
-                SHCreateItemFromParsingName(utf8_to_utf16(options.initial_path).c_str(), nullptr, IID_PPV_ARGS(&pItem));
-            if (SUCCEEDED(hr)) {
-                pFileOpen->SetFolder(pItem);
-                pItem->Release();
-            }
-        }
-
-        if (!options.default_extension.empty()) {
-            pFileOpen->SetDefaultExtension(utf8_to_utf16(options.default_extension).c_str());
-        }
-
-        FILEOPENDIALOGOPTIONS fos;
-        pFileOpen->GetOptions(&fos);
-        if (options.show_hidden)
-            fos |= FOS_FORCESHOWHIDDEN;
-        pFileOpen->SetOptions(fos);
-
-        hr = pFileOpen->Show(get_hwnd(parent));
-        std::optional<std::string> result;
-
-        if (SUCCEEDED(hr)) {
-            IShellItem *pItem;
-            hr = pFileOpen->GetResult(&pItem);
-            if (SUCCEEDED(hr)) {
-                PWSTR pszFilePath;
-                hr = pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszFilePath);
-                if (SUCCEEDED(hr)) {
-                    result = utf16_to_utf8(pszFilePath);
-                    CoTaskMemFree(pszFilePath);
-                }
-                pItem->Release();
-            }
-        }
-
-        pFileOpen->Release();
-        return result;
+        return utf16_to_utf8(buffer->c_str());
     }
 
-    std::vector<std::string> win32_show_open_files_dialog(
+    std::vector<std::string> win32_show_legacy_open_files_dialog(
         os_context_handle *, const window *parent, const char *title, const file_dialog_options &options
     ) {
-        com_initializer com;
-        IFileOpenDialog *pFileOpen;
-        HRESULT hr = CoCreateInstance(
-            CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_IFileOpenDialog, reinterpret_cast<void **>(&pFileOpen)
+        const auto buffer = run_file_name_dialog(
+            GetOpenFileNameW, parent, title, options, OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT
         );
-
-        if (FAILED(hr))
+        if (!buffer)
             return {};
 
-        pFileOpen->SetTitle(utf8_to_utf16(title).c_str());
+        // The buffer holds either one full path, or a directory followed by the file names in it. Each string is
+        // null-terminated and an empty one ends the list.
+        const wchar_t *first = buffer->c_str();
+        const wchar_t *name = first + std::wcslen(first) + 1;
+        if (!*name)
+            return {utf16_to_utf8(first)};
 
-        if (!options.filters.empty()) {
-            std::vector<COMDLG_FILTERSPEC> specs;
-            std::vector<std::wstring> descriptions;
-            std::vector<std::wstring> patterns;
-            descriptions.reserve(options.filters.size());
-            patterns.reserve(options.filters.size());
-            for (const auto &f : options.filters) {
-                descriptions.push_back(utf8_to_utf16(f.description));
-                patterns.push_back(utf8_to_utf16(f.patterns));
-                specs.push_back({descriptions.back().c_str(), patterns.back().c_str()});
-            }
-            pFileOpen->SetFileTypes(static_cast<UINT>(specs.size()), specs.data());
-        }
-
-        FILEOPENDIALOGOPTIONS fos;
-        pFileOpen->GetOptions(&fos);
-        fos |= FOS_ALLOWMULTISELECT;
-        if (options.show_hidden)
-            fos |= FOS_FORCESHOWHIDDEN;
-        pFileOpen->SetOptions(fos);
-
-        hr = pFileOpen->Show(get_hwnd(parent));
+        std::wstring directory = first;
+        if (directory.back() != L'\\')
+            directory += L'\\';
         std::vector<std::string> result;
-
-        if (SUCCEEDED(hr)) {
-            IShellItemArray *pItems;
-            hr = pFileOpen->GetResults(&pItems);
-            if (SUCCEEDED(hr)) {
-                DWORD count;
-                pItems->GetCount(&count);
-                for (DWORD i = 0; i < count; ++i) {
-                    IShellItem *pItem;
-                    hr = pItems->GetItemAt(i, &pItem);
-                    if (SUCCEEDED(hr)) {
-                        PWSTR pszFilePath;
-                        hr = pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszFilePath);
-                        if (SUCCEEDED(hr)) {
-                            result.push_back(utf16_to_utf8(pszFilePath));
-                            CoTaskMemFree(pszFilePath);
-                        }
-                        pItem->Release();
-                    }
-                }
-                pItems->Release();
-            }
-        }
-
-        pFileOpen->Release();
+        for (; *name; name += std::wcslen(name) + 1)
+            result.push_back(utf16_to_utf8((directory + name).c_str()));
         return result;
     }
 
-    std::optional<std::string> win32_show_save_file_dialog(
+    std::optional<std::string> win32_show_legacy_save_file_dialog(
         os_context_handle *, const window *parent, const char *title, const file_dialog_options &options
     ) {
-        com_initializer com;
-        IFileSaveDialog *pFileSave;
-        HRESULT hr = CoCreateInstance(
-            CLSID_FileSaveDialog, nullptr, CLSCTX_ALL, IID_IFileSaveDialog, reinterpret_cast<void **>(&pFileSave)
-        );
-
-        if (FAILED(hr))
+        const auto buffer = run_file_name_dialog(GetSaveFileNameW, parent, title, options, OFN_OVERWRITEPROMPT);
+        if (!buffer)
             return std::nullopt;
-
-        pFileSave->SetTitle(utf8_to_utf16(title).c_str());
-
-        if (!options.filters.empty()) {
-            std::vector<COMDLG_FILTERSPEC> specs;
-            std::vector<std::wstring> descriptions;
-            std::vector<std::wstring> patterns;
-            descriptions.reserve(options.filters.size());
-            patterns.reserve(options.filters.size());
-            for (const auto &f : options.filters) {
-                descriptions.push_back(utf8_to_utf16(f.description));
-                patterns.push_back(utf8_to_utf16(f.patterns));
-                specs.push_back({descriptions.back().c_str(), patterns.back().c_str()});
-            }
-            pFileSave->SetFileTypes(static_cast<UINT>(specs.size()), specs.data());
-        }
-
-        if (!options.default_extension.empty()) {
-            pFileSave->SetDefaultExtension(utf8_to_utf16(options.default_extension).c_str());
-        }
-
-        hr = pFileSave->Show(get_hwnd(parent));
-        std::optional<std::string> result;
-
-        if (SUCCEEDED(hr)) {
-            IShellItem *pItem;
-            hr = pFileSave->GetResult(&pItem);
-            if (SUCCEEDED(hr)) {
-                PWSTR pszFilePath;
-                hr = pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszFilePath);
-                if (SUCCEEDED(hr)) {
-                    result = utf16_to_utf8(pszFilePath);
-                    CoTaskMemFree(pszFilePath);
-                }
-                pItem->Release();
-            }
-        }
-
-        pFileSave->Release();
-        return result;
+        return utf16_to_utf8(buffer->c_str());
     }
 
-    std::optional<std::string>
-    win32_show_folder_dialog(os_context_handle *, const window *parent, const char *title, std::string_view initial_path) {
+    std::optional<std::string> win32_show_legacy_folder_dialog(
+        os_context_handle *, const window *parent, const char *title, std::string_view initial_path
+    ) {
         com_initializer com;
-        IFileOpenDialog *pFileOpen;
-        HRESULT hr = CoCreateInstance(
-            CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_IFileOpenDialog, reinterpret_cast<void **>(&pFileOpen)
-        );
+        const std::wstring wtitle = utf8_to_utf16(title);
+        const std::wstring initial = utf8_to_utf16(initial_path);
 
-        if (FAILED(hr))
+        BROWSEINFOW info{};
+        info.hwndOwner = get_hwnd(parent);
+        info.lpszTitle = wtitle.c_str();
+        info.ulFlags = BIF_RETURNONLYFSDIRS;
+        // The resizable dialog needs a single-threaded apartment.
+        if (SUCCEEDED(com.result))
+            info.ulFlags |= BIF_NEWDIALOGSTYLE;
+        info.lpfn = select_initial_folder;
+        info.lParam = initial.empty() ? 0 : reinterpret_cast<LPARAM>(initial.c_str());
+
+        PIDLIST_ABSOLUTE item = SHBrowseForFolderW(&info);
+        if (!item)
             return std::nullopt;
 
-        pFileOpen->SetTitle(utf8_to_utf16(title).c_str());
-
-        FILEOPENDIALOGOPTIONS fos;
-        pFileOpen->GetOptions(&fos);
-        fos |= FOS_PICKFOLDERS;
-        pFileOpen->SetOptions(fos);
-
-        if (!initial_path.empty()) {
-            IShellItem *pItem;
-            hr = SHCreateItemFromParsingName(utf8_to_utf16(initial_path).c_str(), nullptr, IID_PPV_ARGS(&pItem));
-            if (SUCCEEDED(hr)) {
-                pFileOpen->SetFolder(pItem);
-                pItem->Release();
-            }
-        }
-
-        hr = pFileOpen->Show(get_hwnd(parent));
         std::optional<std::string> result;
-
-        if (SUCCEEDED(hr)) {
-            IShellItem *pItem;
-            hr = pFileOpen->GetResult(&pItem);
-            if (SUCCEEDED(hr)) {
-                PWSTR pszFilePath;
-                hr = pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszFilePath);
-                if (SUCCEEDED(hr)) {
-                    result = utf16_to_utf8(pszFilePath);
-                    CoTaskMemFree(pszFilePath);
-                }
-                pItem->Release();
-            }
-        }
-
-        pFileOpen->Release();
+        wchar_t path[MAX_PATH];
+        if (SHGetPathFromIDListW(item, path))
+            result = utf16_to_utf8(path);
+        CoTaskMemFree(item);
         return result;
     }
 

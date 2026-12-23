@@ -5,6 +5,14 @@
 #include <windows.h>
 #include <windowsx.h>
 
+// Messages newer than the targeted _WIN32_WINNT; older systems never send them.
+#ifndef WM_MOUSEHWHEEL
+#define WM_MOUSEHWHEEL 0x020E
+#endif
+#ifndef WM_DPICHANGED
+#define WM_DPICHANGED 0x02E0
+#endif
+
 #include "win32_ops.hpp"
 #include "../display.hpp"
 #include "win32_ops.hpp"

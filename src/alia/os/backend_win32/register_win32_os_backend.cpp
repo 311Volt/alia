@@ -137,10 +137,22 @@ namespace alia {
             ops.create_cursor.operation = detail::win32_create_cursor;
             ops.destroy_cursor.operation = detail::win32_destroy_cursor;
             ops.cursor_native_handle.operation = detail::win32_cursor_native_handle;
-            ops.open_file_dialog.operation = win32_show_open_file_dialog;
-            ops.open_files_dialog.operation = win32_show_open_files_dialog;
-            ops.save_file_dialog.operation = win32_show_save_file_dialog;
-            ops.folder_dialog.operation = win32_show_folder_dialog;
+            if (detail::win32_has_file_dialogs()) {
+                ops.open_file_dialog.operation = win32_show_open_file_dialog;
+                ops.open_files_dialog.operation = win32_show_open_files_dialog;
+                ops.save_file_dialog.operation = win32_show_save_file_dialog;
+                ops.folder_dialog.operation = win32_show_folder_dialog;
+            } else {
+                const std::string reason = "IFileDialog requires Windows Vista";
+                ops.open_file_dialog.reason_unsupported = reason;
+                ops.open_files_dialog.reason_unsupported = reason;
+                ops.save_file_dialog.reason_unsupported = reason;
+                ops.folder_dialog.reason_unsupported = reason;
+            }
+            ops.legacy_open_file_dialog.operation = win32_show_legacy_open_file_dialog;
+            ops.legacy_open_files_dialog.operation = win32_show_legacy_open_files_dialog;
+            ops.legacy_save_file_dialog.operation = win32_show_legacy_save_file_dialog;
+            ops.legacy_folder_dialog.operation = win32_show_legacy_folder_dialog;
             ops.message_box.operation = win32_message_box;
             ops.create_text_log.operation = [](os_context_handle *, const char *title, bool mono
                                             ) -> os_text_log_handle * { return new win32_text_log(title, mono); };

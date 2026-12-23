@@ -17,22 +17,31 @@ namespace alia {
             auto &c = get_os_context();
             return {c.handle(), c.backend()};
         }
+        // With neither available, the primary slot's reason_unsupported is the one reported.
+        template <class Op>
+        const Op &with_fallback(const Op &primary, const Op &fallback) {
+            return !primary.is_supported() && fallback.is_supported() ? fallback : primary;
+        }
     } // namespace
     std::optional<std::string> show_open_file_dialog(const window *p, const char *t, const file_dialog_options &o) {
         auto c = context_for(p);
-        return c.backend->open_file_dialog.get_or_throw()(c.handle, p, t, o);
+        const auto &op = with_fallback(c.backend->open_file_dialog, c.backend->legacy_open_file_dialog);
+        return op.get_or_throw()(c.handle, p, t, o);
     }
     std::vector<std::string> show_open_files_dialog(const window *p, const char *t, const file_dialog_options &o) {
         auto c = context_for(p);
-        return c.backend->open_files_dialog.get_or_throw()(c.handle, p, t, o);
+        const auto &op = with_fallback(c.backend->open_files_dialog, c.backend->legacy_open_files_dialog);
+        return op.get_or_throw()(c.handle, p, t, o);
     }
     std::optional<std::string> show_save_file_dialog(const window *p, const char *t, const file_dialog_options &o) {
         auto c = context_for(p);
-        return c.backend->save_file_dialog.get_or_throw()(c.handle, p, t, o);
+        const auto &op = with_fallback(c.backend->save_file_dialog, c.backend->legacy_save_file_dialog);
+        return op.get_or_throw()(c.handle, p, t, o);
     }
     std::optional<std::string> show_folder_dialog(const window *p, const char *t, std::string_view path) {
         auto c = context_for(p);
-        return c.backend->folder_dialog.get_or_throw()(c.handle, p, t, path);
+        const auto &op = with_fallback(c.backend->folder_dialog, c.backend->legacy_folder_dialog);
+        return op.get_or_throw()(c.handle, p, t, path);
     }
     message_box_result show_message_box(const char *t, const char *m, message_box_buttons b, message_box_icon i, const window *p) {
         auto c = context_for(p);
