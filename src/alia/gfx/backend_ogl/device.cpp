@@ -19,6 +19,9 @@ namespace alia {
     // ── Device create / destroy ───────────────────────────────────────────
 
     ogl_device *ogl_create_device(const gfx_device_config &) {
+        // Null when no window-system platform was compiled in.
+        if (!get_ogl_platform().create_context)
+            return nullptr;
         void *ctx = get_ogl_platform().create_context();
         if (!ctx)
             return nullptr;

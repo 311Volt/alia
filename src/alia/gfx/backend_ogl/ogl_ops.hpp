@@ -76,6 +76,9 @@ namespace alia {
         ogl_vertex_buffer *applied_vb = nullptr;
         GLuint target_fbo = 0;
         ogl_swapchain *current_swapchain = nullptr;
+        // GL's rows run bottom-up and textures are stored top row first, so
+        // rendering into a texture is mirrored vertically. The window is not.
+        bool texture_target = false;
     };
 
     struct ogl_texture : texture_handle {
@@ -128,6 +131,7 @@ namespace alia {
 
     struct ogl_shader_program : shader_program_handle {
         GLuint program = 0;
+        GLint y_flip_location = -1; // -1.0 when rendering into a texture
         std::vector<ogl_stored_shader_constant> stored_constants;
         std::vector<ogl_stored_shader_sampler> stored_samplers;
     };
@@ -296,6 +300,7 @@ namespace alia {
     extern PFNGLBINDFRAMEBUFFERPROC ogl_s_glBindFramebuffer;
     extern PFNGLFRAMEBUFFERTEXTURE2DPROC ogl_s_glFramebufferTexture2D;
     extern PFNGLCHECKFRAMEBUFFERSTATUSPROC ogl_s_glCheckFramebufferStatus;
+    extern PFNGLBLITFRAMEBUFFERPROC ogl_s_glBlitFramebuffer; // null if unavailable
 } // namespace alia
 #endif
 #endif

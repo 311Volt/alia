@@ -134,7 +134,6 @@ struct ps_in {
 sampler2D u_normal_map : register(s0);
 samplerCUBE u_environment : register(s1);
 float3 u_camera_position : register(c0);
-float3 u_light_direction : register(c1);
 
 float4 main(ps_in input) : COLOR0 {
     float3 geometric_normal = normalize(input.world_normal);
@@ -151,13 +150,10 @@ float4 main(ps_in input) : COLOR0 {
     float3 reflection = reflect(-view_direction, normal);
     float3 environment = texCUBE(u_environment, reflection).rgb;
 
-    float diffuse = saturate(dot(normal, -normalize(u_light_direction))) * 0.0;
-    float3 half_vector = normalize(view_direction - normalize(u_light_direction));
-    float specular = pow(saturate(dot(normal, half_vector)), 32.0) * 0.0;
     float fresnel = pow(1.0 - saturate(dot(normal, view_direction)), 5.0);
     float reflection_amount = 0.07 + 0.18 * fresnel;
     float3 base = float3(0.34, 0.24, 0.17);
-    float3 lit = base * (0.22 + 0.78 * diffuse) + specular * 0.22;
+    float3 lit = base * 0.22;
     return float4(lerp(lit, environment, reflection_amount), 1.0);
 }
 )";
@@ -187,7 +183,6 @@ constexpr std::string_view ogl_ball_pixel_shader = R"(
 uniform sampler2D u_normal_map;
 uniform samplerCube u_environment;
 uniform vec3 u_camera_position;
-uniform vec3 u_light_direction;
 varying vec3 v_world_position;
 varying vec3 v_world_normal;
 varying vec2 v_uv;
@@ -207,13 +202,10 @@ void main() {
     vec3 reflection = reflect(-view_direction, normal);
     vec3 environment = textureCube(u_environment, reflection).rgb;
 
-    float diffuse = max(dot(normal, -normalize(u_light_direction)), 0.0) * 0.0;
-    vec3 half_vector = normalize(view_direction - normalize(u_light_direction));
-    float specular = pow(max(dot(normal, half_vector), 0.0), 32.0) * 0.0;
     float fresnel = pow(1.0 - max(dot(normal, view_direction), 0.0), 5.0);
     float reflection_amount = 0.07 + 0.18 * fresnel;
     vec3 base = vec3(0.34, 0.24, 0.17);
-    vec3 lit = base * (0.22 + 0.78 * diffuse) + specular * 0.22;
+    vec3 lit = base * 0.22;
     gl_FragColor = vec4(mix(lit, environment, reflection_amount), 1.0);
 }
 )";
@@ -352,8 +344,6 @@ int main(int argc, char **argv) {
         "u_view_proj", alia::shader_type::vertex);
     auto camera_constant = ball_shader.allocate_constant<alia::vec3f>(
         "u_camera_position", alia::shader_type::pixel);
-    auto light_constant = ball_shader.allocate_constant<alia::vec3f>(
-        "u_light_direction", alia::shader_type::pixel);
     auto normal_sampler = ball_shader.allocate_sampler("u_normal_map", 0);
     auto environment_sampler = ball_shader.allocate_sampler("u_environment", 1);
     normal_sampler.set_texture(normal_map);
@@ -429,7 +419,6 @@ int main(int argc, char **argv) {
             world_constant.set_value(frame.world());
             view_projection_constant.set_value(frame.view() * frame.projection());
             camera_constant.set_value(camera_position);
-            light_constant.set_value({-0.45f, -0.8f, -0.35f});
             frame.set_shader(ball_shader);
             frame.set_depth(alia::depth_test_write);
             frame.draw_indexed<ball_vertex>(

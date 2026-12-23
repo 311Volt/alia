@@ -533,7 +533,9 @@ namespace alia {
         XMapWindow(c.display, w.xid);
         if (!x11_set_mouse_mode(&w, options.mouse_mode))
             throw std::runtime_error("X11: requested mouse mode is unavailable");
-        XFlush(c.display);
+        // Graphics backends use the window from their own connection, so the
+        // server must have created it by the time this returns.
+        XSync(c.display, False);
         return result.release();
     }
 
@@ -816,11 +818,15 @@ namespace alia {
             break;
         }
         case EnterNotify:
+            if (event.xcrossing.detail == NotifyInferior)
+                break;
             w.mouse_position = {event.xcrossing.x, event.xcrossing.y};
             detail::mouse_handle_enter(w.owner, w.source, w.mouse_position);
             x11_update_cursor(w);
             break;
         case LeaveNotify:
+            if (event.xcrossing.detail == NotifyInferior)
+                break;
             w.mouse_position = {event.xcrossing.x, event.xcrossing.y};
             detail::mouse_handle_leave(w.owner, w.source, w.mouse_position);
             break;

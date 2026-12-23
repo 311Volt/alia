@@ -2,6 +2,7 @@
 
 #include "ogl_ops.hpp"
 
+#include <cstdlib>
 #include <algorithm>
 #include <iterator>
 #include <string>
@@ -77,13 +78,41 @@ namespace alia {
             return log;
         }
 
+        // Wraps the vertex shader's main() so that alia can mirror its output when
+        // rendering into a texture.
+        std::string add_y_flip(std::string_view source) {
+            // Directives must follow #version, which fixes the meaning of #line.
+            std::size_t insert_at = 0;
+            int version = 110;
+            if (const auto found = source.find("#version"); found != std::string_view::npos) {
+                version = std::atoi(source.data() + found + 8);
+                const auto end = source.find('\n', found);
+                insert_at = end == std::string_view::npos ? source.size() : end + 1;
+            }
+            const auto next_line = 1 + std::count(source.begin(), source.begin() + insert_at, '\n');
+
+            std::string result(source.substr(0, insert_at));
+            result += "#define main alia_user_main\n#line ";
+            result += std::to_string(version >= 330 ? next_line : next_line - 1);
+            result += '\n';
+            result += source.substr(insert_at);
+            result += "\n#undef main\n"
+                      "uniform float alia_y_flip;\n"
+                      "void main() {\n"
+                      "    alia_user_main();\n"
+                      "    gl_Position.y *= alia_y_flip;\n"
+                      "}\n";
+            return result;
+        }
+
         GLuint compile_shader(const shader_stage_source &source, shader_type type, std::string_view program_name) {
             const GLenum gl_type = type == shader_type::vertex ? GL_VERTEX_SHADER : GL_FRAGMENT_SHADER;
             const GLuint shader = ogl_s_glCreateShader(gl_type);
             if (!shader)
                 throw shader_error("OpenGL shader compile failed: glCreateShader returned 0");
 
-            const std::string source_text(source.source);
+            const std::string source_text =
+                type == shader_type::vertex ? add_y_flip(source.source) : std::string(source.source);
             const GLchar *source_ptr = source_text.c_str();
             const GLint source_len = static_cast<GLint>(source_text.size());
             ogl_s_glShaderSource(shader, 1, &source_ptr, &source_len);
@@ -212,6 +241,7 @@ namespace alia {
 
         auto *program = new ogl_shader_program;
         program->program = program_id;
+        program->y_flip_location = ogl_s_glGetUniformLocation(program->program, "alia_y_flip");
         return program;
     }
 

@@ -168,6 +168,13 @@ namespace alia {
                 glTexParameteri(texture.target, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
         }
 
+        // Mirroring a texture target reverses the on-screen winding. Front face
+        // is set even without culling because shaders can read gl_FrontFacing.
+        void apply_front_face(const ogl_device &device) {
+            const bool ccw = device.state.raster.cull != cull_mode::counter_clockwise;
+            glFrontFace(ccw != device.texture_target ? GL_CCW : GL_CW);
+        }
+
         void apply_texture_op(texture_operation operation) {
             switch (operation) {
             case texture_operation::vertex_color: glDisable(GL_TEXTURE_2D); break;
@@ -249,14 +256,19 @@ namespace alia {
             if (device.lights_need_upload)
                 ogl_upload_lights(device);
             if (device.state.shader) {
+                const auto *program = as_ogl_shader_program(device.state.shader);
                 ogl_apply_program_state(as_ogl_shader_program(device.state.shader));
+                ogl_s_glUniform1f(program->y_flip_location, device.texture_target ? -1.0f : 1.0f);
                 return;
             }
             apply_texture_op(device.state.texture_op);
             // A layout without color must not inherit the last color-array value.
             glColor4f(1, 1, 1, 1);
             glMatrixMode(GL_PROJECTION);
-            glLoadMatrixf(&device.transforms.projection.m[0][0]);
+            glLoadIdentity();
+            if (device.texture_target)
+                glScalef(1.0f, -1.0f, 1.0f);
+            glMultMatrixf(&device.transforms.projection.m[0][0]);
             const transform modelview = device.transforms.world * device.transforms.view;
             glMatrixMode(GL_MODELVIEW);
             glLoadMatrixf(&modelview.m[0][0]);
@@ -288,7 +300,6 @@ namespace alia {
         else {
             glEnable(GL_CULL_FACE);
             glCullFace(GL_BACK);
-            glFrontFace(state.raster.cull == cull_mode::clockwise ? GL_CCW : GL_CW);
         }
         if (state.lighting) {
             glEnable(GL_LIGHTING);
@@ -311,6 +322,7 @@ namespace alia {
         else
             glDisable(GL_FOG);
         device.state = state;
+        apply_front_face(device);
     }
 
     void ogl_set_transforms(device_handle *h, const transform_state &transforms) {
@@ -351,6 +363,8 @@ namespace alia {
             ogl_s_glBindFramebuffer(GL_FRAMEBUFFER, 0);
         }
         glViewport(0, 0, info.target_size.x, info.target_size.y);
+        device.texture_target = info.target_texture != nullptr;
+        apply_front_face(device);
         return true;
     }
 
@@ -403,6 +417,7 @@ namespace alia {
         device.transient_indices = nullptr;
         device.transient_index_count = 0;
         device.current_instance_vb = nullptr;
+        device.texture_target = false;
     }
 
     void ogl_set_viewport(device_handle *, const render_viewport &viewport) {

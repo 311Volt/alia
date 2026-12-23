@@ -54,7 +54,9 @@ namespace alia {
     }
 
     void ogl_swapchain_on_resize(swapchain_handle *h, vec2i new_size) {
-        as_ogl_swapchain(h)->size = new_size;
+        auto *sc = as_ogl_swapchain(h);
+        get_ogl_platform().resize_surface(sc->surface, new_size);
+        sc->size = new_size;
     }
 
 } // namespace alia

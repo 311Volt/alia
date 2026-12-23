@@ -499,6 +499,14 @@ namespace alia {
         void win32_ogl_make_none_current() {
             wglMakeCurrent(nullptr, nullptr);
         }
+
+        // The default framebuffer follows the window's size by itself.
+        void win32_ogl_resize_surface(void *, vec2i) {
+        }
+
+        void *win32_ogl_get_proc_address(const char *name) {
+            return load_wgl_proc<void *>(name);
+        }
     } // namespace
 
     void register_win32_ogl_platform() {
@@ -511,6 +519,8 @@ namespace alia {
             win32_ogl_make_root_current,
             win32_ogl_swap_buffers,
             win32_ogl_make_none_current,
+            win32_ogl_resize_surface,
+            win32_ogl_get_proc_address,
         });
     }
 } // namespace alia

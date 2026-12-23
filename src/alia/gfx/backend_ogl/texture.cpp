@@ -29,6 +29,7 @@ namespace alia {
     PFNGLBINDFRAMEBUFFERPROC ogl_s_glBindFramebuffer = nullptr;
     PFNGLFRAMEBUFFERTEXTURE2DPROC ogl_s_glFramebufferTexture2D = nullptr;
     PFNGLCHECKFRAMEBUFFERSTATUSPROC ogl_s_glCheckFramebufferStatus = nullptr;
+    PFNGLBLITFRAMEBUFFERPROC ogl_s_glBlitFramebuffer = nullptr;
 
     namespace {
 
@@ -416,26 +417,82 @@ namespace alia {
         return dst;
     }
 
+    namespace {
+        // Mirrors the window region into the texture on the GPU. Returns false if
+        // unavailable or rejected, e.g. for a format that cannot be rendered to.
+        bool blit_mirrored(
+            ogl_device &device, const ogl_texture &dst, rect_i src_rect, int src_height, vec2i dst_pos, int dst_level,
+            int dst_face
+        ) {
+            if (!ogl_s_glBlitFramebuffer)
+                return false;
+            GLuint &fbo = device.current_swapchain ? device.current_swapchain->target_fbo : device.target_fbo;
+            if (!fbo)
+                ogl_s_glGenFramebuffers(1, &fbo);
+            ogl_s_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+            ogl_s_glFramebufferTexture2D(
+                GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, ogl_face_target(dst, dst_face), dst.tex_id, dst_level
+            );
+            bool ok = ogl_s_glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+            if (ok) {
+                // A blit cannot resolve and mirror at once (some drivers accept
+                // it and write black), so a multisampled window is first
+                // resolved into a temporary texture, which is then the source.
+                const bool resolve = device.current_swapchain && device.current_swapchain->props.samples > 0;
+                const int width = src_rect.width(), height = src_rect.height();
+                int left = src_rect.left(), bottom = src_height - src_rect.bottom();
+                GLuint resolved = 0, read_fbo = 0;
+                if (resolve) {
+                    glGenTextures(1, &resolved);
+                    glBindTexture(GL_TEXTURE_2D, resolved);
+                    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, left, bottom, width, height, 0);
+                    ogl_s_glGenFramebuffers(1, &read_fbo);
+                    ogl_s_glBindFramebuffer(GL_READ_FRAMEBUFFER, read_fbo);
+                    ogl_s_glFramebufferTexture2D(
+                        GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, resolved, 0
+                    );
+                    left = bottom = 0;
+                }
+                ogl_s_glBlitFramebuffer(
+                    left, bottom + height, left + width, bottom, dst_pos.x, dst_pos.y, dst_pos.x + width,
+                    dst_pos.y + height, GL_COLOR_BUFFER_BIT, GL_NEAREST
+                );
+                ok = glGetError() == GL_NO_ERROR;
+                if (resolve) {
+                    ogl_s_glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+                    ogl_s_glDeleteFramebuffers(1, &read_fbo);
+                    glDeleteTextures(1, &resolved);
+                }
+            }
+            ogl_s_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            return ok;
+        }
+    } // namespace
+
     bool ogl_copy_render_target_to_texture(
-        device_handle *, texture_handle *dst_h, rect_i src_rect, vec2i src_target_size, vec2i dst_pos, int dst_level,
-        int dst_face
+        device_handle *device_h, texture_handle *dst_h, rect_i src_rect, vec2i src_target_size, vec2i dst_pos,
+        int dst_level, int dst_face
     ) {
+        auto *device = as_ogl_device(device_h);
         auto *dst = as_ogl_texture(dst_h);
         while (glGetError() != GL_NO_ERROR) {
         }
 
-        const GLint src_y = src_target_size.y - src_rect.bottom();
         glBindTexture(dst->target, dst->tex_id);
-        glCopyTexSubImage2D(
-            ogl_face_target(*dst, dst_face),
-            dst_level,
-            dst_pos.x,
-            dst_pos.y,
-            src_rect.left(),
-            src_y,
-            src_rect.width(),
-            src_rect.height()
-        );
+        const auto copy = [&](int dst_y, int src_y, int height) {
+            glCopyTexSubImage2D(
+                ogl_face_target(*dst, dst_face), dst_level, dst_pos.x, dst_y, src_rect.left(), src_y,
+                src_rect.width(), height
+            );
+        };
+        if (device->texture_target) {
+            copy(dst_pos.y, src_rect.top(), src_rect.height());
+        } else if (!blit_mirrored(*device, *dst, src_rect, src_target_size.y, dst_pos, dst_level, dst_face)) {
+            // The window's rows are in the opposite order to the texture's, and
+            // glCopyTexSubImage2D cannot mirror, so copy one row at a time.
+            for (int row = 0; row < src_rect.height(); ++row)
+                copy(dst_pos.y + row, src_target_size.y - 1 - (src_rect.top() + row), 1);
+        }
         return glGetError() == GL_NO_ERROR;
     }
 

@@ -5,7 +5,6 @@
 
 #include <GL/gl.h>
 #include <algorithm>
-#include <bit>
 #include <cctype>
 #include <cstdio>
 #include <cstdint>
@@ -23,6 +22,12 @@
 
 namespace alia {
     void register_win32_ogl_platform();
+}
+#endif
+
+#ifdef ALIA_COMPILE_PLATFORM_BACKEND_X11
+namespace alia {
+    void register_x11_ogl_platform();
 }
 #endif
 
@@ -54,22 +59,9 @@ namespace alia {
         return false;
     }
 
-    static void *load_gl_proc_raw(const char *name) {
-#ifdef ALIA_COMPILE_PLATFORM_BACKEND_WIN32
-        void *p = reinterpret_cast<void *>(wglGetProcAddress(name));
-        if (p == reinterpret_cast<void *>(0x1) || p == reinterpret_cast<void *>(0x2) ||
-            p == reinterpret_cast<void *>(0x3) || p == reinterpret_cast<void *>(static_cast<std::intptr_t>(-1)))
-            return nullptr;
-        return p;
-#else
-        (void)name;
-        return nullptr;
-#endif
-    }
-
     template <typename T>
     static bool load_gl_proc(T &target, const char *name) {
-        target = reinterpret_cast<T>(load_gl_proc_raw(name));
+        target = reinterpret_cast<T>(get_ogl_platform().get_proc_address(name));
         return target != nullptr;
     }
 
@@ -158,6 +150,8 @@ namespace alia {
     static created_device create_ogl_device_and_interface(const gfx_device_config &config) {
 #ifdef ALIA_COMPILE_PLATFORM_BACKEND_WIN32
         register_win32_ogl_platform();
+#elif defined(ALIA_COMPILE_PLATFORM_BACKEND_X11)
+        register_x11_ogl_platform();
 #endif
 
         ogl_device *raw = ogl_create_device(config);
@@ -182,16 +176,8 @@ namespace alia {
         raw->radial_fog = has_gl_extension("GL_NV_fog_distance");
         const bool has_cube_maps = gl13_or_later || has_gl_extension("GL_ARB_texture_cube_map");
 
-        if (gl30_or_later || has_generate_mipmap) {
-#ifdef ALIA_COMPILE_PLATFORM_BACKEND_WIN32
-            ogl_s_glGenerateMipmap = std::bit_cast<PFNGLGENERATEMIPMAPPROC>(wglGetProcAddress("glGenerateMipmap"));
-            if (!ogl_s_glGenerateMipmap) {
-                // Try the EXT suffixed version
-                ogl_s_glGenerateMipmap =
-                    std::bit_cast<PFNGLGENERATEMIPMAPPROC>(wglGetProcAddress("glGenerateMipmapEXT"));
-            }
-#endif
-        }
+        if ((gl30_or_later || has_generate_mipmap) && !load_gl_proc(ogl_s_glGenerateMipmap, "glGenerateMipmap"))
+            load_gl_proc(ogl_s_glGenerateMipmap, "glGenerateMipmapEXT");
 
         const bool has_shaders = gl20_or_later && load_shader_procs();
         const bool has_buffers = gl15_or_later && load_buffer_procs();
@@ -201,6 +187,10 @@ namespace alia {
             load_instancing_procs();
         const bool has_framebuffers =
             (gl30_or_later || has_gl_extension("GL_EXT_framebuffer_object")) && load_framebuffer_procs();
+        ogl_s_glBlitFramebuffer = nullptr;
+        if (has_framebuffers && (gl30_or_later || has_gl_extension("GL_EXT_framebuffer_blit")) &&
+            !load_gl_proc(ogl_s_glBlitFramebuffer, "glBlitFramebuffer"))
+            load_gl_proc(ogl_s_glBlitFramebuffer, "glBlitFramebufferEXT");
 
         graphics_backend_interface iface;
         iface.id = gfx_backend::opengl;
@@ -316,7 +306,7 @@ namespace alia {
         iface.swapchain_begin_frame = {ogl_swapchain_begin_frame};
         iface.swapchain_end_frame = {ogl_swapchain_end_frame};
         iface.swapchain_present = {ogl_swapchain_present};
-        iface.swapchain_present_region = {nullptr, "WGL has no partial buffer swap"};
+        iface.swapchain_present_region = {nullptr, "OpenGL has no partial buffer swap"};
         iface.swapchain_on_resize = {ogl_swapchain_on_resize};
 
         iface.set_render_state = {ogl_set_render_state};

@@ -23,17 +23,17 @@ struct window_resize_event {
 
 struct window_key_down_event {
     static constexpr event_type_id_t alia_event_type_id = 0x0102;
-    key key;
+    alia::key key;
 };
 
 struct window_key_up_event {
     static constexpr event_type_id_t alia_event_type_id = 0x0103;
-    key key;
+    alia::key key;
 };
 
 struct window_key_char_event {
     static constexpr event_type_id_t alia_event_type_id = 0x0107;
-    key      key;       // physical key that generated this character
+    alia::key key;      // physical key that generated this character
     char32_t codepoint; // full Unicode codepoint (never a surrogate)
     key_mod  modifiers; // held modifiers and lock-key toggle state
     bool     is_repeat; // true if key was already held (auto-repeat)

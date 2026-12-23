@@ -2,6 +2,7 @@
 #define ALIA_OS_X11_OPS_HPP
 #ifdef ALIA_COMPILE_PLATFORM_BACKEND_X11
 #include "../os_backend_interface.hpp"
+#include "error_scope.hpp"
 #include "../mouse_impl.hpp"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -19,23 +20,6 @@
 namespace alia {
     struct x11_window;
     struct x11_text_log;
-
-    // Expected X errors (e.g. a clipboard peer closing mid-transfer) are contained
-    // within an operation. Unrelated errors retain the application's Xlib handler.
-    class x11_error_scope {
-    public:
-        explicit x11_error_scope(Display *);
-        x11_error_scope(const x11_error_scope &) = delete;
-        x11_error_scope &operator=(const x11_error_scope &) = delete;
-        ~x11_error_scope();
-        int sync();
-        Display *display;
-        unsigned long first_request;
-        int error = 0;
-        x11_error_scope *previous;
-    };
-
-    void x11_install_error_handler();
 
     struct x11_transfer {
         ::Window requestor;
