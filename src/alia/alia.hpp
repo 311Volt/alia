@@ -3,6 +3,7 @@
 
 #include "core/angle.hpp"
 #include "core/vec.hpp"
+#include "core/quat.hpp"
 #include "core/rect.hpp"
 #include "core/color.hpp"
 #include "core/get_time.hpp"

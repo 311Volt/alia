@@ -1,6 +1,7 @@
 #ifndef TRANSFORM_D0BF54D2_38DF_4A32_87FE_50E22A30C9FA
 #define TRANSFORM_D0BF54D2_38DF_4A32_87FE_50E22A30C9FA
 
+#include "../core/quat.hpp"
 #include "../core/vec.hpp"
 #include <cmath>
 
@@ -62,6 +63,18 @@ namespace alia {
         // Equivalent to rotate_z(angle_rad).
         static transform rotate(float angle_rad) {
             return rotate_z(angle_rad);
+        }
+
+        // The rotation of a unit quaternion.
+        static transform rotate(const quatf &q) {
+            transform r = identity();
+            const vec3f axes[3] = {q.apply({1, 0, 0}), q.apply({0, 1, 0}), q.apply({0, 0, 1})};
+            for (int i = 0; i < 3; ++i) {
+                r.m[i][0] = axes[i].x;
+                r.m[i][1] = axes[i].y;
+                r.m[i][2] = axes[i].z;
+            }
+            return r;
         }
 
         // Right-handed rotation about the positive x axis.
@@ -187,6 +200,10 @@ namespace alia {
 
         transform &then_rotate(vec3f axis, float angle_rad) {
             return then(rotate(axis, angle_rad));
+        }
+
+        transform &then_rotate(const quatf &q) {
+            return then(rotate(q));
         }
 
         // Appends a right-handed rotation about the named axis.
